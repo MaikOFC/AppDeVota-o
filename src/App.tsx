@@ -25,6 +25,7 @@ import {
   startHomeMusic,
   stopHomeMusic,
   subscribeHomeMusicState,
+  subscribeHomePlaylistEnded,
   subscribeHomeTrackChange,
   type HomeTrackId,
 } from './utils/retroAudio';
@@ -104,6 +105,12 @@ export default function App() {
 
   useEffect(() => {
     return subscribeHomeTrackChange(setSelectedTrack);
+  }, []);
+
+  useEffect(() => {
+    return subscribeHomePlaylistEnded(() => {
+      setMusicEnabled(false);
+    });
   }, []);
 
   useEffect(() => {

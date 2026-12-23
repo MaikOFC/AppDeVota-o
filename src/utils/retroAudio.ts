@@ -38,9 +38,12 @@ let tavernStep = 0;
 let currentTrackId: HomeTrackId = 'safe-room';
 let bgmDesired = false; // User preference (on/off)
 let bgmRunning = false; // Actively audible (not paused by video or autoplay)
+let playlistFinished = false;
+const playedTracks = new Set<HomeTrackId>();
 const activeVideoIds = new Set<string>();
 const bgmStateListeners = new Set<(playing: boolean) => void>();
 const bgmTrackListeners = new Set<(trackId: HomeTrackId) => void>();
+const bgmEndedListeners = new Set<() => void>();
 
 function notifyBgmState(): void {
   for (const listener of bgmStateListeners) {
@@ -51,6 +54,12 @@ function notifyBgmState(): void {
 function notifyTrackChange(): void {
   for (const listener of bgmTrackListeners) {
     listener(currentTrackId);
+  }
+}
+
+function notifyPlaylistEnded(): void {
+  for (const listener of bgmEndedListeners) {
+    listener();
   }
 }
 
@@ -67,6 +76,13 @@ export function subscribeHomeTrackChange(listener: (trackId: HomeTrackId) => voi
   listener(currentTrackId);
   return () => {
     bgmTrackListeners.delete(listener);
+  };
+}
+
+export function subscribeHomePlaylistEnded(listener: () => void): () => void {
+  bgmEndedListeners.add(listener);
+  return () => {
+    bgmEndedListeners.delete(listener);
   };
 }
 
@@ -430,10 +446,7 @@ function ensureSafeRoomAudio(): HTMLAudioElement | null {
 
   audio.addEventListener('ended', () => {
     if (currentTrackId === 'safe-room' && shouldBgmPlayNow()) {
-      currentTrackId = 'taverna';
-      tavernStep = 0;
-      notifyTrackChange();
-      startTaverna(false);
+      handleTrackFinished('safe-room');
     }
   });
 
@@ -536,7 +549,7 @@ function startSafeRoom(fadeMs = 420): boolean {
 
 const TAVERN_STEP_MS = 162;
 const TAVERN_TOTAL_STEPS = 48;
-const TAVERN_CYCLES_BEFORE_NEXT = 6; // ~47 seconds before returning to Safe Room
+const TAVERN_CYCLES_BEFORE_NEXT = 6; // ~47 seconds full playthrough of RPG de Taverna
 const TAVERN_PLAYLIST_STEPS = TAVERN_TOTAL_STEPS * TAVERN_CYCLES_BEFORE_NEXT;
 const TAVERN_CHORDS: Array<{ bass: number; lute: number[] }> = [
   { bass: 146.83, lute: [293.66, 349.23, 440.0] }, // Dm
@@ -656,13 +669,7 @@ function tickTavern() {
     clearTavernTimer();
     pauseTavern(420);
     tavernStep = 0;
-    currentTrackId = 'safe-room';
-    notifyTrackChange();
-    const audio = ensureSafeRoomAudio();
-    if (audio) {
-      audio.currentTime = 0;
-    }
-    startSafeRoom(620);
+    handleTrackFinished('taverna');
   }
 }
 
@@ -748,11 +755,56 @@ function syncPlaybackState(fromGesture = false, fadeMs = 380): boolean {
   return startTaverna(fromGesture);
 }
 
+function finishPlaylist(): void {
+  playlistFinished = true;
+  bgmDesired = false;
+  pauseSafeRoom(420);
+  pauseTavern(420);
+  if (bgmRunning) {
+    bgmRunning = false;
+    notifyBgmState();
+  }
+  notifyPlaylistEnded();
+}
+
+function handleTrackFinished(finishedId: HomeTrackId): void {
+  playedTracks.add(finishedId);
+  const nextId: HomeTrackId = finishedId === 'safe-room' ? 'taverna' : 'safe-room';
+  if (playedTracks.has(nextId)) {
+    finishPlaylist();
+    return;
+  }
+
+  currentTrackId = nextId;
+  if (nextId === 'safe-room') {
+    const audio = ensureSafeRoomAudio();
+    if (audio) {
+      audio.currentTime = 0;
+    }
+    notifyTrackChange();
+    startSafeRoom(620);
+  } else {
+    tavernStep = 0;
+    notifyTrackChange();
+    startTaverna(false);
+  }
+}
+
 export function setHomeTrack(trackId: string): HomeTrackId {
   const nextId: HomeTrackId = isValidTrackId(trackId) ? trackId : 'safe-room';
-  if (nextId === currentTrackId) {
+  const wasFinished = playlistFinished;
+  if (wasFinished) {
+    playlistFinished = false;
+    playedTracks.clear();
+  } else if (nextId !== currentTrackId) {
+    playedTracks.add(currentTrackId);
+  }
+  playedTracks.delete(nextId);
+
+  if (nextId === currentTrackId && !wasFinished) {
     return currentTrackId;
   }
+
   currentTrackId = nextId;
   if (nextId === 'safe-room' && safeRoomAudio) {
     safeRoomAudio.currentTime = 0;
@@ -768,6 +820,19 @@ export function setHomeTrack(trackId: string): HomeTrackId {
 
 export function startHomeMusic(fromGesture = false): boolean {
   try {
+    if (playlistFinished) {
+      if (!fromGesture) {
+        return false;
+      }
+      playlistFinished = false;
+      playedTracks.clear();
+      currentTrackId = 'safe-room';
+      if (safeRoomAudio) {
+        safeRoomAudio.currentTime = 0;
+      }
+      tavernStep = 0;
+      notifyTrackChange();
+    }
     bgmDesired = true;
     return syncPlaybackState(fromGesture, 420);
   } catch {
