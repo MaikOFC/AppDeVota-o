@@ -107,9 +107,14 @@ function extractVideoIdFromEmbedUrl(embedUrl: string): string | null {
 interface CleanYoutubePlayerProps {
   embedUrl: string;
   title: string;
+  onPlayTriggered?: () => void;
 }
 
-export function CleanYoutubePlayer({ embedUrl, title }: CleanYoutubePlayerProps) {
+export function CleanYoutubePlayer({
+  embedUrl,
+  title,
+  onPlayTriggered,
+}: CleanYoutubePlayerProps) {
   const containerId = useId().replace(/:/g, '');
   const mountRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayerInstance | null>(null);
@@ -117,6 +122,7 @@ export function CleanYoutubePlayer({ embedUrl, title }: CleanYoutubePlayerProps)
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [fallbackIframe, setFallbackIframe] = useState<boolean>(false);
+  const [hasStarted, setHasStarted] = useState<boolean>(false);
 
   const videoId = extractVideoIdFromEmbedUrl(embedUrl);
 
@@ -130,6 +136,7 @@ export function CleanYoutubePlayer({ embedUrl, title }: CleanYoutubePlayerProps)
     setFallbackIframe(false);
     setIsPlaying(false);
     setIsMuted(false);
+    setHasStarted(false);
 
     const hostEl = mountRef.current;
     hostEl.innerHTML = '';
@@ -147,7 +154,7 @@ export function CleanYoutubePlayer({ embedUrl, title }: CleanYoutubePlayerProps)
           host: 'https://www.youtube-nocookie.com',
           videoId,
           playerVars: {
-            autoplay: 1,
+            autoplay: 0,
             mute: 0,
             cc_load_policy: 1,
             cc_lang_pref: 'pt',
@@ -178,7 +185,6 @@ export function CleanYoutubePlayer({ embedUrl, title }: CleanYoutubePlayerProps)
                 // some videos have no captions track
               }
               setIsMuted(event.target.isMuted());
-              event.target.playVideo();
             },
             onStateChange: (event) => {
               if (cancelled) {
@@ -235,11 +241,17 @@ export function CleanYoutubePlayer({ embedUrl, title }: CleanYoutubePlayerProps)
           player.unMute();
           player.setVolume(100);
         }
+        player.loadModule?.('captions');
+        player.setOption?.('captions', 'track', { languageCode: 'pt' });
       } catch {
-        // ignore audio errors
+        // ignore audio/captions errors
       }
       player.playVideo();
       setIsPlaying(true);
+      if (!hasStarted) {
+        setHasStarted(true);
+        onPlayTriggered?.();
+      }
     }
   }
 
@@ -263,13 +275,31 @@ export function CleanYoutubePlayer({ embedUrl, title }: CleanYoutubePlayerProps)
     <div className="relative w-full overflow-hidden rounded-xl border border-[#2C1E48] bg-[#090510]">
       <div className="relative aspect-video w-full select-none">
         {fallbackIframe ? (
-          <iframe
-            src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&mute=0&cc_load_policy=1&cc_lang_pref=pt&hl=pt-BR&controls=0&rel=0&playsinline=1&modestbranding=1&iv_load_policy=3&disablekb=1&fs=0`}
-            title={`Preview de ${title}`}
-            className="h-full w-full pointer-events-none"
-            referrerPolicy="strict-origin-when-cross-origin"
-            allow="autoplay; encrypted-media; picture-in-picture"
-          />
+          <div className="relative h-full w-full">
+            <iframe
+              src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=0&mute=0&cc_load_policy=1&cc_lang_pref=pt&hl=pt-BR&controls=0&rel=0&playsinline=1&modestbranding=1&iv_load_policy=3&disablekb=1&fs=0`}
+              title={`Preview de ${title}`}
+              className="h-full w-full"
+              referrerPolicy="strict-origin-when-cross-origin"
+              allow="autoplay; encrypted-media; picture-in-picture"
+            />
+            {!hasStarted && (
+              <button
+                type="button"
+                onClick={() => {
+                  playButtonClickSound();
+                  setHasStarted(true);
+                  onPlayTriggered?.();
+                }}
+                aria-label={`Assistir preview de ${title}`}
+                className="absolute inset-0 z-10 flex items-center justify-center bg-[#090510]/80 backdrop-blur-xs transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C084FC]"
+              >
+                <span className="flex h-16 w-16 items-center justify-center rounded-full border border-[#A855F7]/60 bg-[#120C1E] text-[#F4EEFF]">
+                  <Play className="ml-0.5 h-7 w-7 fill-current" />
+                </span>
+              </button>
+            )}
+          </div>
         ) : (
           <>
             <div
@@ -279,19 +309,24 @@ export function CleanYoutubePlayer({ embedUrl, title }: CleanYoutubePlayerProps)
 
             <button
               type="button"
+              disabled={!ready}
               onClick={handleTogglePlay}
               aria-label={
                 isPlaying ? `Pausar preview de ${title}` : `Reproduzir preview de ${title}`
               }
-              className="absolute inset-0 z-10 cursor-pointer bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C084FC]"
+              className="absolute inset-0 z-10 cursor-pointer bg-transparent disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C084FC]"
             />
 
-            {ready && !isPlaying && (
+            {!isPlaying && (
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-[#090510]/85 backdrop-blur-xs transition-opacity"
               >
-                <span className="flex h-16 w-16 items-center justify-center rounded-full border border-[#A855F7]/50 bg-[#120C1E] text-[#F4EEFF]">
+                <span
+                  className={`flex h-16 w-16 items-center justify-center rounded-full border border-[#A855F7]/50 bg-[#120C1E] text-[#F4EEFF] transition-opacity ${
+                    ready ? 'opacity-100' : 'opacity-60'
+                  }`}
+                >
                   <Play className="ml-0.5 h-7 w-7 fill-current" />
                 </span>
               </div>

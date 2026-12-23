@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type RefObject } from 'react';
-import { Check, ChevronDown, Crown, ExternalLink, Lock, LogIn, Vote } from 'lucide-react';
+import { Check, ChevronDown, Crown, ExternalLink, Lock, LogIn, Play, Vote } from 'lucide-react';
 import type { ClubPayload } from '../types';
 import {
   playButtonClickSound,
@@ -85,6 +85,38 @@ export function VotingBlock({
   onSignIn,
   onSignOut,
 }: VotingBlockProps) {
+  const introStorageKey = `clube-votacao-intro-visto-${enquete.id}`;
+  const unlockedStorageKey = `clube-trailers-vistos-${enquete.id}`;
+
+  const [introSeen, setIntroSeen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') {
+      return false;
+    }
+    try {
+      return window.localStorage.getItem(introStorageKey) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [unlockedGameIds, setUnlockedGameIds] = useState<string[]>(() => {
+    if (typeof window === 'undefined') {
+      return [];
+    }
+    try {
+      const raw = window.localStorage.getItem(unlockedStorageKey);
+      if (!raw) {
+        return [];
+      }
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? parsed.filter((id): id is string => typeof id === 'string')
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  const [trailerHintGameId, setTrailerHintGameId] = useState<string | null>(null);
+
   const [selectedGameIds, setSelectedGameIds] = useState<string[]>([]);
   const [expandedGameId, setExpandedGameId] = useState<string | null>(null);
   const [voterName, setVoterName] = useState<string>('');
@@ -109,6 +141,32 @@ export function VotingBlock({
   }, [isAuthenticated, userDisplayName]);
 
   const maxChoices = enquete.regras.maxJogosPorVoto || 2;
+
+  function handleDismissIntro() {
+    playConfirmSound();
+    setIntroSeen(true);
+    try {
+      window.localStorage.setItem(introStorageKey, '1');
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function markTrailerPlayed(gameId: string) {
+    setTrailerHintGameId((current) => (current === gameId ? null : current));
+    setUnlockedGameIds((current) => {
+      if (current.includes(gameId)) {
+        return current;
+      }
+      const updated = [...current, gameId];
+      try {
+        window.localStorage.setItem(unlockedStorageKey, JSON.stringify(updated));
+      } catch {
+        // ignore storage errors
+      }
+      return updated;
+    });
+  }
 
   const selectedGames = useMemo(
     () => enquete.jogos.filter((game) => selectedGameIds.includes(game.id)),
@@ -151,8 +209,23 @@ export function VotingBlock({
     return () => window.clearTimeout(timer);
   }, [showCelebration]);
 
+  function isGameUnlocked(gameId: string, youtubeUrl?: string): boolean {
+    if (!isSafeYoutubeEmbedUrl(youtubeUrl)) {
+      return true;
+    }
+    return unlockedGameIds.includes(gameId);
+  }
+
   function toggleGameSelection(gameId: string) {
     if (!canVote || submitting) {
+      return;
+    }
+    const game = enquete.jogos.find((item) => item.id === gameId);
+    if (game && !isGameUnlocked(game.id, game.youtubeUrl)) {
+      playButtonClickSound();
+      setExpandedGameId(game.id);
+      setTrailerHintGameId(game.id);
+      setErrorMsg('Aperte play no trailer do jogo para liberar o voto nele.');
       return;
     }
     setErrorMsg('');
@@ -182,6 +255,17 @@ export function VotingBlock({
     if (selectedGameIds.length === 0) {
       playErrorSound();
       setErrorMsg('Escolha pelo menos 1 jogo da lista antes de confirmar.');
+      return;
+    }
+    const lockedSelection = selectedGameIds.find((id) => {
+      const game = enquete.jogos.find((item) => item.id === id);
+      return game && !isGameUnlocked(game.id, game.youtubeUrl);
+    });
+    if (lockedSelection) {
+      playErrorSound();
+      setExpandedGameId(lockedSelection);
+      setTrailerHintGameId(lockedSelection);
+      setErrorMsg('Aperte play no trailer dos jogos selecionados antes de votar.');
       return;
     }
     if (trimmedName.length < 2) {
@@ -234,8 +318,8 @@ export function VotingBlock({
               {enquete.titulo}
             </h2>
             <p className="mt-1.5 text-sm text-[#A599BE]">
-              Escolha até {maxChoices} {maxChoices === 1 ? 'jogo' : 'jogos'}. Toque no nome para
-              ver a descrição e o preview.
+              Escolha até {maxChoices} {maxChoices === 1 ? 'jogo' : 'jogos'}. Abra o jogo e aperte
+              play no trailer para liberar o voto.
             </p>
           </div>
 
@@ -311,8 +395,27 @@ export function VotingBlock({
           </span>
         </div>
 
-        {effectiveTab === 'votar' ? (
+        {!introSeen && !meuVoto && !enquete.resultadosLiberados ? (
+          <div className="my-6 flex flex-col items-center rounded-2xl border border-[#3B2A5F] bg-[#160F26] px-6 py-10 text-center sm:px-10 sm:py-12">
+            <p className="headline-balance max-w-lg font-display text-xl font-semibold leading-snug text-[#F4EEFF] sm:text-2xl">
+              Veja primeiro todas as opções antes de escolher a mais confortável para você
+            </p>
+            <p className="mt-3 max-w-md text-sm text-[#A599BE]">
+              Para votar em um jogo, abra a opção e aperte play no trailer primeiro.
+            </p>
+            <button
+              type="button"
+              onClick={handleDismissIntro}
+              className="mt-6 min-h-[44px] whitespace-nowrap rounded-xl bg-[#A855F7] px-7 py-2.5 text-sm font-semibold text-[#090510] transition-colors hover:bg-[#B96FFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
+            >
+              Ver opções
+            </button>
+          </div>
+        ) : effectiveTab === 'votar' ? (
           <div className="mt-3 flex flex-col">
+            <p className="mb-3 rounded-xl border border-[#3B2A5F]/80 bg-[#171028] px-4 py-3 text-center text-sm font-medium text-[#E5DBFA]">
+              Veja primeiro todas as opções antes de escolher a mais confortável para você
+            </p>
             <div
               role="group"
               aria-labelledby="votacao-titulo"
@@ -327,6 +430,8 @@ export function VotingBlock({
                 const safeYoutubeUrl = isSafeYoutubeEmbedUrl(game.youtubeUrl)
                   ? game.youtubeUrl
                   : undefined;
+                const isUnlocked = !safeYoutubeUrl || unlockedGameIds.includes(game.id);
+                const showTrailerHint = trailerHintGameId === game.id && !isUnlocked && canVote;
 
                 return (
                   <div
@@ -342,7 +447,16 @@ export function VotingBlock({
                         type="button"
                         role="checkbox"
                         aria-checked={isSelected || isUserVote}
-                        aria-label={`Selecionar ${game.titulo}`}
+                        aria-label={
+                          !isUnlocked && canVote
+                            ? `Abra e aperte play no trailer de ${game.titulo} para liberar o voto`
+                            : `Selecionar ${game.titulo}`
+                        }
+                        title={
+                          !isUnlocked && canVote
+                            ? 'Abra e aperte play no trailer para liberar'
+                            : undefined
+                        }
                         disabled={!canVote || submitting}
                         onClick={() => toggleGameSelection(game.id)}
                         className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] ${
@@ -356,14 +470,18 @@ export function VotingBlock({
                               ? 'border-[#2DD4BF] bg-[#2DD4BF] text-[#090510]'
                               : isSelected
                               ? 'border-[#C084FC] bg-[#A855F7] text-[#090510]'
+                              : !isUnlocked && canVote
+                              ? 'border-[#3B2A5F] bg-[#0B0714] text-[#8F7EB3] hover:border-[#A855F7] hover:text-[#C084FC]'
                               : isLimitReached && canVote
                               ? 'border-[#332450] bg-[#0B0714] opacity-45'
                               : 'border-[#503D78] bg-[#0B0714] hover:border-[#A855F7]'
                           }`}
                         >
-                          {(isSelected || isUserVote) && (
+                          {isSelected || isUserVote ? (
                             <Check className="h-3.5 w-3.5 stroke-[3]" />
-                          )}
+                          ) : !isUnlocked && canVote ? (
+                            <Play className="ml-0.5 h-2.5 w-2.5 fill-current" />
+                          ) : null}
                         </span>
                       </button>
 
@@ -418,7 +536,19 @@ export function VotingBlock({
                       <div className="pb-5 pt-1">
                         {safeYoutubeUrl && (
                           <div className="mb-4">
-                            <CleanYoutubePlayer embedUrl={safeYoutubeUrl} title={game.titulo} />
+                            <CleanYoutubePlayer
+                              embedUrl={safeYoutubeUrl}
+                              title={game.titulo}
+                              onPlayTriggered={() => markTrailerPlayed(game.id)}
+                            />
+                            {showTrailerHint && (
+                              <p
+                                role="status"
+                                className="mt-2 px-1 text-xs font-medium text-[#FACC15]"
+                              >
+                                Aperte play no trailer acima para liberar o voto neste jogo.
+                              </p>
+                            )}
                           </div>
                         )}
 
@@ -447,16 +577,24 @@ export function VotingBlock({
                             {canVote && (
                               <button
                                 type="button"
+                                disabled={!isUnlocked}
                                 onClick={() => toggleGameSelection(game.id)}
-                                className={`min-h-[38px] whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] ${
-                                  isSelected
+                                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] ${
+                                  !isUnlocked
+                                    ? 'cursor-not-allowed border border-[#3B2A5F] bg-[#140D22] text-[#A599BE] opacity-80'
+                                    : isSelected
                                     ? 'bg-[#2DD4BF] text-[#090510]'
                                     : isLimitReached
                                     ? 'border border-[#3B2A5F] bg-[#140D22] text-[#A599BE]'
                                     : 'bg-[#A855F7] text-[#090510] hover:bg-[#B96FFF]'
                                 }`}
                               >
-                                {isSelected
+                                {!isUnlocked && (
+                                  <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+                                )}
+                                {!isUnlocked
+                                  ? 'Aperte play no trailer para liberar'
+                                  : isSelected
                                   ? 'Selecionado (desmarcar)'
                                   : isLimitReached
                                   ? `Limite de ${maxChoices} jogos`
