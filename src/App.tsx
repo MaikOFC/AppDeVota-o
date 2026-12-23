@@ -75,6 +75,16 @@ export default function App() {
   const [musicPlaying, setMusicPlaying] = useState<boolean>(false);
   const [selectedTrack, setSelectedTrack] = useState<HomeTrackId>(() => getHomeTrack());
   const [trackMenuOpen, setTrackMenuOpen] = useState<boolean>(false);
+  const [welcomeOpen, setWelcomeOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') {
+      return false;
+    }
+    try {
+      return window.localStorage.getItem(MUSIC_STORAGE_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  });
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const musicMenuRef = useRef<HTMLDivElement | null>(null);
@@ -157,6 +167,7 @@ export default function App() {
     const unsubscribe = subscribeHomeMusicState((playing) => {
       if (playing) {
         detachListeners();
+        setWelcomeOpen(false);
       } else if (!isPausedByVideo()) {
         attachListeners();
       }
@@ -167,6 +178,44 @@ export default function App() {
       detachListeners();
     };
   }, [musicEnabled]);
+
+  useEffect(() => {
+    if (!welcomeOpen) {
+      return;
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        playBackSound();
+        setWelcomeOpen(false);
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [welcomeOpen]);
+
+  function handleWelcomeEnableMusic() {
+    playConfirmSound();
+    setMusicEnabled(true);
+    try {
+      window.localStorage.setItem(MUSIC_STORAGE_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+    startHomeMusic(true);
+    setWelcomeOpen(false);
+  }
+
+  function handleWelcomeSkipMusic() {
+    playBackSound();
+    setMusicEnabled(false);
+    try {
+      window.localStorage.setItem(MUSIC_STORAGE_KEY, '0');
+    } catch {
+      // ignore storage errors
+    }
+    stopHomeMusic(160);
+    setWelcomeOpen(false);
+  }
 
   useEffect(() => {
     if (!trackMenuOpen) {
@@ -726,6 +775,59 @@ export default function App() {
           <span>Clube criado por Miquéias</span>
         </div>
       </footer>
+
+      {welcomeOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bem-vindo-titulo"
+          data-music-toggle="true"
+          className="animate-vote-overlay fixed inset-0 z-50 flex items-center justify-center bg-[#06030C]/85 p-4 backdrop-blur-sm"
+        >
+          <div className="animate-vote-card relative flex w-full max-w-sm flex-col items-center rounded-2xl border border-[#3B2A5F] bg-[#140D22] px-6 py-7 text-center">
+            {logoFailed ? (
+              <div className="flex h-20 w-20 items-center justify-center rounded-2xl border border-[#3B2A5F] bg-[#0D0817]">
+                <Gamepad2 className="h-9 w-9 text-[#C084FC]" aria-hidden="true" />
+              </div>
+            ) : (
+              <img
+                src={clubLogo}
+                alt={`Logo do ${clubName}`}
+                referrerPolicy="no-referrer"
+                onError={() => setLogoFailed(true)}
+                className="h-24 w-24 object-contain"
+              />
+            )}
+
+            <h2
+              id="bem-vindo-titulo"
+              className="mt-4 font-display text-2xl font-bold text-[#F4EEFF]"
+            >
+              Bem-vindo!
+            </h2>
+            <p className="mt-2 max-w-[30ch] text-sm leading-relaxed text-[#CFC2EA]">
+              Ative a música para entrar no clima do {clubName}.
+            </p>
+
+            <button
+              type="button"
+              onClick={handleWelcomeEnableMusic}
+              className="mt-6 inline-flex min-h-[44px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#A855F7] px-5 py-2.5 text-sm font-semibold text-[#090510] transition-colors hover:bg-[#B96FFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
+            >
+              <Volume2 className="h-4 w-4" aria-hidden="true" />
+              Entrar com música
+            </button>
+
+            <button
+              type="button"
+              onClick={handleWelcomeSkipMusic}
+              className="mt-3 min-h-[36px] rounded-lg px-4 py-1.5 text-xs font-medium text-[#A599BE] transition-colors hover:text-[#F4EEFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC]"
+            >
+              Continuar sem som
+            </button>
+          </div>
+        </div>
+      )}
 
       <RetroTransition phase={transitionPhase} />
     </div>
