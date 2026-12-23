@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
-import { playButtonClickSound } from '../utils/retroAudio';
+import { playButtonClickSound, setVideoAudioActive } from '../utils/retroAudio';
 
 interface YTPlayerInstance {
   playVideo: () => void;
@@ -193,11 +193,13 @@ export function CleanYoutubePlayer({
               if (event.data === YT.PlayerState.PLAYING) {
                 setIsPlaying(true);
                 setIsMuted(event.target.isMuted());
+                setVideoAudioActive(containerId, true);
               } else if (
                 event.data === YT.PlayerState.PAUSED ||
                 event.data === YT.PlayerState.ENDED
               ) {
                 setIsPlaying(false);
+                setVideoAudioActive(containerId, false);
               }
             },
           },
@@ -212,6 +214,7 @@ export function CleanYoutubePlayer({
 
     return () => {
       cancelled = true;
+      setVideoAudioActive(containerId, false);
       try {
         playerRef.current?.destroy();
       } catch {
@@ -235,6 +238,7 @@ export function CleanYoutubePlayer({
     if (isPlaying) {
       player.pauseVideo();
       setIsPlaying(false);
+      setVideoAudioActive(containerId, false);
     } else {
       try {
         if (!isMuted) {
@@ -246,6 +250,7 @@ export function CleanYoutubePlayer({
       } catch {
         // ignore audio/captions errors
       }
+      setVideoAudioActive(containerId, true);
       player.playVideo();
       setIsPlaying(true);
       if (!hasStarted) {
@@ -289,6 +294,7 @@ export function CleanYoutubePlayer({
                 onClick={() => {
                   playButtonClickSound();
                   setHasStarted(true);
+                  setVideoAudioActive(containerId, true);
                   onPlayTriggered?.();
                 }}
                 aria-label={`Assistir preview de ${title}`}

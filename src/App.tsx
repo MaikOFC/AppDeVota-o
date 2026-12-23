@@ -15,6 +15,7 @@ import type { ClubPayload } from './types';
 import {
   HOME_TRACKS,
   getHomeTrack,
+  isPausedByVideo,
   playBackSound,
   playBlocksBuildSound,
   playBlocksDeconstructSound,
@@ -24,11 +25,11 @@ import {
   startHomeMusic,
   stopHomeMusic,
   subscribeHomeMusicState,
+  subscribeHomeTrackChange,
   type HomeTrackId,
 } from './utils/retroAudio';
 
 const MUSIC_STORAGE_KEY = 'clube-music-enabled';
-const MUSIC_TRACK_STORAGE_KEY = 'clube-music-track';
 const WIPE_COVER_MS = 710;
 const WIPE_REVEAL_MS = 730;
 
@@ -72,20 +73,7 @@ export default function App() {
     }
   });
   const [musicPlaying, setMusicPlaying] = useState<boolean>(false);
-  const [selectedTrack, setSelectedTrack] = useState<HomeTrackId>(() => {
-    if (typeof window === 'undefined') {
-      return getHomeTrack();
-    }
-    try {
-      const saved = window.localStorage.getItem(MUSIC_TRACK_STORAGE_KEY);
-      if (saved) {
-        return setHomeTrack(saved);
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return getHomeTrack();
-  });
+  const [selectedTrack, setSelectedTrack] = useState<HomeTrackId>(() => getHomeTrack());
   const [trackMenuOpen, setTrackMenuOpen] = useState<boolean>(false);
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
@@ -105,6 +93,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    return subscribeHomeTrackChange(setSelectedTrack);
+  }, []);
+
+  useEffect(() => {
     return () => {
       clearTransitionTimers();
       stopHomeMusic(120);
@@ -112,7 +104,7 @@ export default function App() {
   }, [clearTransitionTimers]);
 
   useEffect(() => {
-    if (route !== '/' || !musicEnabled) {
+    if (!musicEnabled) {
       stopHomeMusic(320);
       return;
     }
@@ -143,6 +135,9 @@ export default function App() {
       ) {
         return;
       }
+      if (isPausedByVideo()) {
+        return;
+      }
       if (startHomeMusic(true)) {
         cleanupListeners();
       }
@@ -153,7 +148,7 @@ export default function App() {
     }
 
     return cleanupListeners;
-  }, [route, musicEnabled]);
+  }, [musicEnabled]);
 
   useEffect(() => {
     if (!trackMenuOpen) {
@@ -182,16 +177,10 @@ export default function App() {
     };
   }, [trackMenuOpen]);
 
-  useEffect(() => {
-    if (route !== '/') {
-      setTrackMenuOpen(false);
-    }
-  }, [route]);
-
   function handleToggleMusic() {
-    // If music is enabled in preferences but browser autoplay blocked it,
-    // the first click on the button starts playback instead of muting it.
-    if (musicEnabled && !musicPlaying) {
+    // If music is enabled in preferences but browser autoplay blocked it
+    // (and no trailer is playing), first click starts playback directly.
+    if (musicEnabled && !musicPlaying && !isPausedByVideo()) {
       playConfirmSound();
       startHomeMusic(true);
       return;
@@ -218,7 +207,6 @@ export default function App() {
     setSelectedTrack(applied);
     setMusicEnabled(true);
     try {
-      window.localStorage.setItem(MUSIC_TRACK_STORAGE_KEY, applied);
       window.localStorage.setItem(MUSIC_STORAGE_KEY, '1');
     } catch {
       // ignore storage errors
@@ -263,9 +251,6 @@ export default function App() {
         typeof window !== 'undefined' ? normalizeRoute(window.location.pathname) : route;
       if (current === target) {
         return;
-      }
-      if (current === '/' && target !== '/') {
-        stopHomeMusic(280);
       }
       runTransition(() => {
         if (typeof window !== 'undefined' && normalizeRoute(window.location.pathname) !== target) {
@@ -426,11 +411,11 @@ export default function App() {
   return (
     <div className="club-backdrop flex min-h-screen flex-col text-[#F4EEFF]">
       <header className="sticky top-0 z-30 border-b border-[#24193B]/90 bg-[#090510]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-3 sm:gap-8 sm:px-6 lg:px-8">
           <a
             href="/"
             onClick={handleLinkClick('/')}
-            className="whitespace-nowrap shrink-0 rounded font-display text-lg font-bold tracking-wide text-[#F4EEFF] transition-colors hover:text-[#C084FC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] sm:text-xl"
+            className="whitespace-nowrap shrink-0 rounded font-display text-base font-bold tracking-wide text-[#F4EEFF] transition-colors hover:text-[#C084FC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] sm:text-xl"
           >
             {clubName}
           </a>
@@ -471,29 +456,11 @@ export default function App() {
             </a>
           </nav>
 
-          <div className="flex shrink-0 items-center">
-            <button
-              type="button"
-              onClick={handlePrimaryAction}
-              className="min-h-[40px] whitespace-nowrap shrink-0 rounded-xl bg-[#A855F7] px-4 py-2 text-sm font-semibold text-[#090510] transition-colors hover:bg-[#B96FFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
-            >
-              {data.enquete.resultadosLiberados
-                ? 'Ver resultado'
-                : data.meuVoto
-                ? 'Meu voto'
-                : 'Votar agora'}
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-8 pt-6 sm:px-6 sm:pb-14 sm:pt-10 lg:px-8">
-        {route === '/' ? (
-          <div className="relative mx-auto flex max-w-md flex-col items-center justify-center py-4 sm:max-w-xl sm:py-10">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <div
               ref={musicMenuRef}
               data-music-toggle="true"
-              className="absolute right-0 top-2 z-20 flex items-center gap-1.5 sm:top-6"
+              className="relative flex items-center gap-1.5"
             >
               <button
                 type="button"
@@ -503,9 +470,9 @@ export default function App() {
                 }}
                 aria-expanded={trackMenuOpen}
                 aria-haspopup="menu"
-                aria-label="Escolher música da tela inicial"
+                aria-label="Escolher música de fundo"
                 title="Trocar música"
-                className={`flex h-9 w-9 items-center justify-center rounded-full border bg-[#120C1E]/85 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] ${
+                className={`flex h-9 w-9 items-center justify-center rounded-full border bg-[#120C1E]/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] ${
                   trackMenuOpen
                     ? 'border-[#A855F7] text-[#F4EEFF]'
                     : 'border-[#2C1E48] text-[#A599BE] hover:border-[#A855F7] hover:text-[#F4EEFF]'
@@ -519,20 +486,18 @@ export default function App() {
                 onClick={handleToggleMusic}
                 aria-pressed={musicEnabled && musicPlaying}
                 aria-label={
-                  musicEnabled && musicPlaying
-                    ? 'Silenciar música da tela inicial'
-                    : 'Ativar música da tela inicial'
+                  musicEnabled
+                    ? 'Silenciar música de fundo'
+                    : 'Ativar música de fundo'
                 }
-                title={
-                  musicEnabled && musicPlaying ? 'Silenciar música' : 'Ativar música'
-                }
-                className={`flex h-9 w-9 items-center justify-center rounded-full border bg-[#120C1E]/85 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] ${
+                title={musicEnabled ? 'Silenciar música' : 'Ativar música'}
+                className={`flex h-9 w-9 items-center justify-center rounded-full border bg-[#120C1E]/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] ${
                   musicEnabled && musicPlaying
                     ? 'border-[#A855F7]/70 text-[#FACC15] hover:border-[#C084FC]'
                     : 'border-[#2C1E48] text-[#A599BE] hover:border-[#A855F7] hover:text-[#FACC15]'
                 }`}
               >
-                {musicEnabled && musicPlaying ? (
+                {musicEnabled ? (
                   <Volume2 className="h-4 w-4" aria-hidden="true" />
                 ) : (
                   <VolumeX className="h-4 w-4" aria-hidden="true" />
@@ -542,11 +507,11 @@ export default function App() {
               {trackMenuOpen && (
                 <div
                   role="menu"
-                  aria-label="Estilos de música"
-                  className="absolute right-0 top-11 w-60 overflow-hidden rounded-2xl border border-[#3B2A5F] bg-[#120C1E]/95 p-1.5 backdrop-blur-md"
+                  aria-label="Músicas de fundo"
+                  className="absolute right-0 top-11 z-40 w-56 overflow-hidden rounded-2xl border border-[#3B2A5F] bg-[#120C1E]/95 p-1.5 backdrop-blur-md"
                 >
                   <p className="px-2.5 pb-1 pt-1 text-[11px] font-medium tracking-wide text-[#8F7EB3]">
-                    Música da tela inicial
+                    Música de fundo
                   </p>
                   {HOME_TRACKS.map((track) => {
                     const isActive = selectedTrack === track.id;
@@ -583,6 +548,25 @@ export default function App() {
                 </div>
               )}
             </div>
+
+            <button
+              type="button"
+              onClick={handlePrimaryAction}
+              className="min-h-[36px] whitespace-nowrap shrink-0 rounded-xl bg-[#A855F7] px-3 py-1.5 text-xs font-semibold text-[#090510] transition-colors hover:bg-[#B96FFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] sm:min-h-[40px] sm:px-4 sm:py-2 sm:text-sm"
+            >
+              {data.enquete.resultadosLiberados
+                ? 'Ver resultado'
+                : data.meuVoto
+                ? 'Meu voto'
+                : 'Votar agora'}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-8 pt-6 sm:px-6 sm:pb-14 sm:pt-10 lg:px-8">
+        {route === '/' ? (
+          <div className="relative mx-auto flex max-w-md flex-col items-center justify-center py-4 sm:max-w-xl sm:py-10">
 
             <div className="relative flex flex-col items-center text-center">
               <div
