@@ -723,7 +723,7 @@ export default function App() {
       <footer className="border-t border-[#24193B]">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 py-6 text-xs text-[#8F7EB3] sm:flex-row sm:px-6 lg:px-8">
           <span>{clubName}</span>
-          <span>Um clube de leitura para gamers</span>
+          <span>Clube criado por Miquéias</span>
         </div>
       </footer>
 
