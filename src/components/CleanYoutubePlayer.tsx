@@ -6,7 +6,10 @@ interface YTPlayerInstance {
   pauseVideo: () => void;
   mute: () => void;
   unMute: () => void;
+  setVolume: (volume: number) => void;
   isMuted: () => boolean;
+  loadModule?: (moduleName: string) => void;
+  setOption?: (moduleName: string, option: string, value: unknown) => void;
   destroy: () => void;
 }
 
@@ -29,9 +32,12 @@ interface YTGlobal {
     }
   ) => YTPlayerInstance;
   PlayerState: {
+    UNSTARTED: number;
+    ENDED: number;
     PLAYING: number;
     PAUSED: number;
-    ENDED: number;
+    BUFFERING: number;
+    CUED: number;
   };
 }
 
@@ -107,8 +113,8 @@ export function CleanYoutubePlayer({ embedUrl, title }: CleanYoutubePlayerProps)
   const mountRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayerInstance | null>(null);
   const [ready, setReady] = useState<boolean>(false);
-  const [isPlaying, setIsPlaying] = useState<boolean>(true);
-  const [isMuted, setIsMuted] = useState<boolean>(true);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [isMuted, setIsMuted] = useState<boolean>(false);
   const [fallbackIframe, setFallbackIframe] = useState<boolean>(false);
 
   const videoId = extractVideoIdFromEmbedUrl(embedUrl);
@@ -121,8 +127,8 @@ export function CleanYoutubePlayer({ embedUrl, title }: CleanYoutubePlayerProps)
     let cancelled = false;
     setReady(false);
     setFallbackIframe(false);
-    setIsPlaying(true);
-    setIsMuted(true);
+    setIsPlaying(false);
+    setIsMuted(false);
 
     const hostEl = mountRef.current;
     hostEl.innerHTML = '';
@@ -141,7 +147,10 @@ export function CleanYoutubePlayer({ embedUrl, title }: CleanYoutubePlayerProps)
           videoId,
           playerVars: {
             autoplay: 1,
-            mute: 1,
+            mute: 0,
+            cc_load_policy: 1,
+            cc_lang_pref: 'pt',
+            hl: 'pt-BR',
             controls: 0,
             rel: 0,
             playsinline: 1,
@@ -159,6 +168,14 @@ export function CleanYoutubePlayer({ embedUrl, title }: CleanYoutubePlayerProps)
               }
               playerRef.current = event.target;
               setReady(true);
+              try {
+                event.target.unMute();
+                event.target.setVolume(100);
+                event.target.loadModule?.('captions');
+                event.target.setOption?.('captions', 'track', { languageCode: 'pt' });
+              } catch {
+                // some videos have no captions track
+              }
               setIsMuted(event.target.isMuted());
               event.target.playVideo();
             },
@@ -168,6 +185,7 @@ export function CleanYoutubePlayer({ embedUrl, title }: CleanYoutubePlayerProps)
               }
               if (event.data === YT.PlayerState.PLAYING) {
                 setIsPlaying(true);
+                setIsMuted(event.target.isMuted());
               } else if (
                 event.data === YT.PlayerState.PAUSED ||
                 event.data === YT.PlayerState.ENDED
@@ -210,6 +228,14 @@ export function CleanYoutubePlayer({ embedUrl, title }: CleanYoutubePlayerProps)
       player.pauseVideo();
       setIsPlaying(false);
     } else {
+      try {
+        if (!isMuted) {
+          player.unMute();
+          player.setVolume(100);
+        }
+      } catch {
+        // ignore audio errors
+      }
       player.playVideo();
       setIsPlaying(true);
     }
@@ -222,6 +248,7 @@ export function CleanYoutubePlayer({ embedUrl, title }: CleanYoutubePlayerProps)
     }
     if (isMuted) {
       player.unMute();
+      player.setVolume(100);
       setIsMuted(false);
     } else {
       player.mute();
@@ -231,38 +258,43 @@ export function CleanYoutubePlayer({ embedUrl, title }: CleanYoutubePlayerProps)
 
   return (
     <div className="relative w-full overflow-hidden rounded-xl border border-[#2C1E48] bg-[#090510]">
-      <div className="relative aspect-video w-full">
+      <div className="relative aspect-video w-full select-none">
         {fallbackIframe ? (
           <iframe
-            src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&mute=1&controls=0&rel=0&playsinline=1&modestbranding=1&iv_load_policy=3&fs=0`}
+            src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&mute=0&cc_load_policy=1&cc_lang_pref=pt&hl=pt-BR&controls=0&rel=0&playsinline=1&modestbranding=1&iv_load_policy=3&disablekb=1&fs=0`}
             title={`Preview de ${title}`}
-            className="h-full w-full"
+            className="h-full w-full pointer-events-none"
             referrerPolicy="strict-origin-when-cross-origin"
             allow="autoplay; encrypted-media; picture-in-picture"
           />
         ) : (
           <>
-            <div ref={mountRef} className="h-full w-full [&_iframe]:h-full [&_iframe]:w-full" />
+            <div
+              ref={mountRef}
+              className="pointer-events-none h-full w-full [&_iframe]:pointer-events-none [&_iframe]:h-full [&_iframe]:w-full"
+            />
 
             <button
               type="button"
               onClick={handleTogglePlay}
-              aria-label={isPlaying ? `Pausar preview de ${title}` : `Reproduzir preview de ${title}`}
+              aria-label={
+                isPlaying ? `Pausar preview de ${title}` : `Reproduzir preview de ${title}`
+              }
               className="absolute inset-0 z-10 cursor-pointer bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C084FC]"
             />
 
             {ready && !isPlaying && (
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-[#090510]/35"
+                className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-[#090510]/85 backdrop-blur-xs transition-opacity"
               >
-                <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#090510]/80 text-[#F4EEFF] border border-[#3B2A5F]">
-                  <Play className="ml-0.5 h-6 w-6 fill-current" />
+                <span className="flex h-16 w-16 items-center justify-center rounded-full border border-[#A855F7]/50 bg-[#120C1E] text-[#F4EEFF]">
+                  <Play className="ml-0.5 h-7 w-7 fill-current" />
                 </span>
               </div>
             )}
 
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-center justify-end gap-2 bg-gradient-to-t from-[#090510]/80 via-[#090510]/30 to-transparent px-3 pb-3 pt-8">
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-center justify-end gap-2 bg-gradient-to-t from-[#090510]/80 via-[#090510]/25 to-transparent px-3 pb-3 pt-8">
               <button
                 type="button"
                 disabled={!ready}
