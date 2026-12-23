@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowUpRight, BookOpen, Pin, X } from 'lucide-react';
 import type { NoticePost } from '../types';
+import { playBackSound, playButtonClickSound } from '../utils/retroAudio';
 import { isSafeHttpUrl } from '../utils/voterToken';
 
 interface NoticeBoardBlockProps {
@@ -16,6 +17,7 @@ export function NoticeBoardBlock({ posts }: NoticeBoardBlockProps) {
     }
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
+        playBackSound();
         setActivePost(null);
       }
     }
@@ -82,7 +84,10 @@ export function NoticeBoardBlock({ posts }: NoticeBoardBlockProps) {
                       {hasFullText ? (
                         <button
                           type="button"
-                          onClick={() => setActivePost(post)}
+                          onClick={() => {
+                            playButtonClickSound();
+                            setActivePost(post);
+                          }}
                           className="rounded text-left transition-colors hover:text-[#C084FC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC]"
                         >
                           {post.titulo}
@@ -121,7 +126,10 @@ export function NoticeBoardBlock({ posts }: NoticeBoardBlockProps) {
                     <div className="mt-3">
                       <button
                         type="button"
-                        onClick={() => setActivePost(post)}
+                        onClick={() => {
+                          playButtonClickSound();
+                          setActivePost(post);
+                        }}
                         className="inline-flex min-h-[36px] items-center gap-1.5 rounded text-xs font-medium text-[#E5DBFA] transition-colors hover:text-[#FACC15] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC]"
                       >
                         <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
@@ -142,7 +150,10 @@ export function NoticeBoardBlock({ posts }: NoticeBoardBlockProps) {
           aria-modal="true"
           aria-labelledby="modal-aviso-titulo"
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#06030C]/85 p-4 backdrop-blur-xs"
-          onClick={() => setActivePost(null)}
+          onClick={() => {
+            playBackSound();
+            setActivePost(null);
+          }}
         >
           <div
             className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#3B2A5F] bg-[#140D22] p-6 sm:p-8"
@@ -167,7 +178,10 @@ export function NoticeBoardBlock({ posts }: NoticeBoardBlockProps) {
 
               <button
                 type="button"
-                onClick={() => setActivePost(null)}
+                onClick={() => {
+                  playBackSound();
+                  setActivePost(null);
+                }}
                 aria-label="Fechar leitura"
                 className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#2C1E48] text-[#C8BBE4] transition-colors hover:border-[#A855F7] hover:text-[#F4EEFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC]"
               >
@@ -207,7 +221,10 @@ export function NoticeBoardBlock({ posts }: NoticeBoardBlockProps) {
             <div className="mt-8 flex justify-end">
               <button
                 type="button"
-                onClick={() => setActivePost(null)}
+                onClick={() => {
+                  playBackSound();
+                  setActivePost(null);
+                }}
                 className="min-h-[42px] whitespace-nowrap rounded-xl border border-[#3B2A5F] px-5 py-2 text-sm font-medium text-[#F4EEFF] transition-colors hover:border-[#A855F7] hover:bg-[#1E1433] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC]"
               >
                 Fechar

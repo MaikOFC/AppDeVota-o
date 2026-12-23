@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type RefObject } from 'react';
 import { Check, ChevronDown, Crown, ExternalLink, Lock, LogIn, Vote } from 'lucide-react';
 import type { ClubPayload } from '../types';
+import {
+  playButtonClickSound,
+  playConfirmSound,
+  playErrorSound,
+  playSelectSound,
+  playVoteFanfareSound,
+} from '../utils/retroAudio';
 import { isSafeHttpUrl } from '../utils/voterToken';
 import { CleanYoutubePlayer } from './CleanYoutubePlayer';
 
@@ -136,20 +143,22 @@ export function VotingBlock({
       return;
     }
     setErrorMsg('');
-    setSelectedGameIds((current) => {
-      if (current.includes(gameId)) {
-        return current.filter((id) => id !== gameId);
-      }
-      if (current.length >= maxChoices) {
-        setErrorMsg(
-          `Você já escolheu ${maxChoices} ${
-            maxChoices === 1 ? 'jogo' : 'jogos'
-          }. Desmarque um para trocar.`
-        );
-        return current;
-      }
-      return [...current, gameId];
-    });
+    if (selectedGameIds.includes(gameId)) {
+      playSelectSound(false);
+      setSelectedGameIds((current) => current.filter((id) => id !== gameId));
+      return;
+    }
+    if (selectedGameIds.length >= maxChoices) {
+      playErrorSound();
+      setErrorMsg(
+        `Você já escolheu ${maxChoices} ${
+          maxChoices === 1 ? 'jogo' : 'jogos'
+        }. Desmarque um para trocar.`
+      );
+      return;
+    }
+    playSelectSound(true);
+    setSelectedGameIds((current) => [...current, gameId]);
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -158,22 +167,27 @@ export function VotingBlock({
 
     const trimmedName = voterName.trim().replace(/\s+/g, ' ');
     if (selectedGameIds.length === 0) {
+      playErrorSound();
       setErrorMsg('Escolha pelo menos 1 jogo da lista antes de confirmar.');
       return;
     }
     if (trimmedName.length < 2) {
+      playErrorSound();
       setErrorMsg('Digite seu nome (pelo menos 2 letras).');
       nameInputRef.current?.focus();
       return;
     }
 
+    playConfirmSound();
     const pickedTitles = selectedGames.map((game) => game.titulo);
     const result = await onSubmitVote(trimmedName, selectedGameIds);
     if (!result.ok) {
+      playErrorSound();
       setErrorMsg(result.erro ?? 'Não foi possível registrar seu voto agora.');
       return;
     }
 
+    playVoteFanfareSound();
     setLastVoteSummary({
       pessoa: trimmedName,
       jogos: formatGameList(pickedTitles),
@@ -222,7 +236,10 @@ export function VotingBlock({
                 type="button"
                 role="tab"
                 aria-selected={effectiveTab === 'votar'}
-                onClick={() => onTabChange('votar')}
+                onClick={() => {
+                  playButtonClickSound();
+                  onTabChange('votar');
+                }}
                 className={`min-h-[36px] whitespace-nowrap shrink-0 rounded-lg px-4 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] ${
                   effectiveTab === 'votar'
                     ? 'bg-[#A855F7] text-[#090510]'
@@ -235,7 +252,10 @@ export function VotingBlock({
                 type="button"
                 role="tab"
                 aria-selected={effectiveTab === 'resultado'}
-                onClick={() => onTabChange('resultado')}
+                onClick={() => {
+                  playButtonClickSound();
+                  onTabChange('resultado');
+                }}
                 className={`min-h-[36px] whitespace-nowrap shrink-0 rounded-lg px-4 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] ${
                   effectiveTab === 'resultado'
                     ? 'bg-[#A855F7] text-[#090510]'
@@ -337,11 +357,12 @@ export function VotingBlock({
                       <button
                         type="button"
                         aria-expanded={isExpanded}
-                        onClick={() =>
+                        onClick={() => {
+                          playButtonClickSound();
                           setExpandedGameId((current) =>
                             current === game.id ? null : game.id
-                          )
-                        }
+                          );
+                        }}
                         className="flex min-h-[48px] min-w-0 flex-1 items-center justify-between gap-3 rounded-lg py-2 pr-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC]"
                       >
                         <span className="flex min-w-0 items-center gap-2">
@@ -482,7 +503,10 @@ export function VotingBlock({
                 {enquete.resultadosLiberados && (
                   <button
                     type="button"
-                    onClick={() => onTabChange('resultado')}
+                    onClick={() => {
+                      playConfirmSound();
+                      onTabChange('resultado');
+                    }}
                     className="min-h-[40px] whitespace-nowrap shrink-0 rounded-lg border border-[#2DD4BF]/60 px-4 py-2 text-sm font-medium text-[#2DD4BF] transition-colors hover:bg-[#2DD4BF]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]"
                   >
                     Ver resultado
@@ -502,7 +526,10 @@ export function VotingBlock({
                 {enquete.resultadosLiberados && (
                   <button
                     type="button"
-                    onClick={() => onTabChange('resultado')}
+                    onClick={() => {
+                      playConfirmSound();
+                      onTabChange('resultado');
+                    }}
                     className="min-h-[40px] whitespace-nowrap shrink-0 rounded-lg bg-[#A855F7] px-4 py-2 text-sm font-semibold text-[#090510] transition-colors hover:bg-[#B96FFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC]"
                   >
                     Ver placar final
@@ -607,7 +634,10 @@ export function VotingBlock({
                 </p>
                 <button
                   type="button"
-                  onClick={() => onTabChange('votar')}
+                  onClick={() => {
+                    playButtonClickSound();
+                    onTabChange('votar');
+                  }}
                   className="mt-5 inline-flex min-h-[40px] items-center justify-center whitespace-nowrap rounded-xl bg-[#A855F7] px-5 py-2 text-sm font-semibold text-[#090510] transition-colors hover:bg-[#B96FFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC]"
                 >
                   Ir para a votação
@@ -727,7 +757,10 @@ export function VotingBlock({
 
             <button
               type="button"
-              onClick={() => setShowCelebration(false)}
+              onClick={() => {
+                playConfirmSound();
+                setShowCelebration(false);
+              }}
               className="mt-6 min-h-[40px] whitespace-nowrap rounded-xl bg-[#A855F7] px-6 py-2 text-sm font-semibold text-[#090510] transition-colors hover:bg-[#B96FFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
             >
               Concluir

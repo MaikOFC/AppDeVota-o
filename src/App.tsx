@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { ArrowLeft, ArrowRight, BookOpen, Gamepad2, RefreshCw, Vote } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Gamepad2, RefreshCw, Volume2, VolumeX, Vote } from 'lucide-react';
 import { NoticeBoardBlock } from './components/NoticeBoardBlock';
+import { RetroTransition, type TransitionPhase } from './components/RetroTransition';
 import { VotingBlock } from './components/VotingBlock';
 import { auth, googleProvider } from './firebase';
 import {
@@ -11,6 +12,19 @@ import {
   VoteValidationError,
 } from './services/clubService';
 import type { ClubPayload } from './types';
+import {
+  playBackSound,
+  playBlocksBuildSound,
+  playBlocksDeconstructSound,
+  playButtonClickSound,
+  playConfirmSound,
+  startHomeMusic,
+  stopHomeMusic,
+} from './utils/retroAudio';
+
+const MUSIC_STORAGE_KEY = 'clube-music-enabled';
+const WIPE_COVER_MS = 710;
+const WIPE_REVEAL_MS = 730;
 
 type RoutePath = '/' | '/votacao' | '/mural';
 
@@ -40,16 +54,124 @@ export default function App() {
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'votar' | 'resultado'>('votar');
   const [logoFailed, setLogoFailed] = useState<boolean>(false);
+  const [transitionPhase, setTransitionPhase] = useState<TransitionPhase>('idle');
+  const [musicEnabled, setMusicEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') {
+      return true;
+    }
+    try {
+      return window.localStorage.getItem(MUSIC_STORAGE_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  });
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const transitionTimersRef = useRef<number[]>([]);
+  const transitioningRef = useRef<boolean>(false);
 
-  const navigate = useCallback((target: RoutePath) => {
-    if (typeof window !== 'undefined' && normalizeRoute(window.location.pathname) !== target) {
-      window.history.pushState({}, '', target);
+  const clearTransitionTimers = useCallback(() => {
+    for (const id of transitionTimersRef.current) {
+      window.clearTimeout(id);
     }
-    setRoute(target);
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    transitionTimersRef.current = [];
   }, []);
+
+  useEffect(() => {
+    return () => {
+      clearTransitionTimers();
+      stopHomeMusic(120);
+    };
+  }, [clearTransitionTimers]);
+
+  useEffect(() => {
+    if (route !== '/' || !musicEnabled) {
+      stopHomeMusic(320);
+      return;
+    }
+
+    startHomeMusic();
+
+    function unlockOnInteraction() {
+      startHomeMusic();
+    }
+
+    window.addEventListener('pointerdown', unlockOnInteraction, { once: true, passive: true });
+    window.addEventListener('keydown', unlockOnInteraction, { once: true, passive: true });
+
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnInteraction);
+      window.removeEventListener('keydown', unlockOnInteraction);
+    };
+  }, [route, musicEnabled]);
+
+  function handleToggleMusic() {
+    const next = !musicEnabled;
+    setMusicEnabled(next);
+    try {
+      window.localStorage.setItem(MUSIC_STORAGE_KEY, next ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+    if (next) {
+      playConfirmSound();
+      startHomeMusic();
+    } else {
+      playBackSound();
+      stopHomeMusic(220);
+    }
+  }
+
+  const runTransition = useCallback((onMidpoint?: () => void) => {
+    if (transitioningRef.current) {
+      return;
+    }
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) {
+      onMidpoint?.();
+      return;
+    }
+
+    transitioningRef.current = true;
+    setTransitionPhase('covering');
+    playBlocksBuildSound();
+
+    const t1 = window.setTimeout(() => {
+      onMidpoint?.();
+      setTransitionPhase('revealing');
+      playBlocksDeconstructSound();
+
+      const t2 = window.setTimeout(() => {
+        setTransitionPhase('idle');
+        transitioningRef.current = false;
+      }, WIPE_REVEAL_MS);
+      transitionTimersRef.current.push(t2);
+    }, WIPE_COVER_MS);
+    transitionTimersRef.current.push(t1);
+  }, []);
+
+  const navigate = useCallback(
+    (target: RoutePath) => {
+      const current =
+        typeof window !== 'undefined' ? normalizeRoute(window.location.pathname) : route;
+      if (current === target) {
+        return;
+      }
+      if (current === '/' && target !== '/') {
+        stopHomeMusic(280);
+      }
+      runTransition(() => {
+        if (typeof window !== 'undefined' && normalizeRoute(window.location.pathname) !== target) {
+          window.history.pushState({}, '', target);
+        }
+        setRoute(target);
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      });
+    },
+    [route, runTransition]
+  );
 
   useEffect(() => {
     function handlePopState() {
@@ -97,6 +219,7 @@ export default function App() {
   }, [syncVotes]);
 
   async function handleSignIn() {
+    playConfirmSound();
     setSigningIn(true);
     setAuthError('');
     try {
@@ -116,6 +239,7 @@ export default function App() {
   }
 
   async function handleSignOut() {
+    playBackSound();
     try {
       await signOut(auth);
     } catch {
@@ -158,17 +282,25 @@ export default function App() {
     }
   }
 
-  function handleLinkClick(target: RoutePath) {
+  function handleLinkClick(target: RoutePath, sound: 'click' | 'back' | 'confirm' = 'click') {
     return (event: MouseEvent<HTMLAnchorElement>) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
         return;
       }
       event.preventDefault();
+      if (sound === 'back') {
+        playBackSound();
+      } else if (sound === 'confirm') {
+        playConfirmSound();
+      } else {
+        playButtonClickSound();
+      }
       navigate(target);
     };
   }
 
   function handlePrimaryAction() {
+    playConfirmSound();
     if (data.enquete.resultadosLiberados) {
       setActiveTab('resultado');
       navigate('/votacao');
@@ -252,7 +384,22 @@ export default function App() {
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-8 pt-6 sm:px-6 sm:pb-14 sm:pt-10 lg:px-8">
         {route === '/' ? (
-          <div className="mx-auto flex max-w-md flex-col items-center justify-center py-4 sm:max-w-xl sm:py-10">
+          <div className="relative mx-auto flex max-w-md flex-col items-center justify-center py-4 sm:max-w-xl sm:py-10">
+            <button
+              type="button"
+              onClick={handleToggleMusic}
+              aria-pressed={musicEnabled}
+              aria-label={musicEnabled ? 'Silenciar música da tela inicial' : 'Ativar música da tela inicial'}
+              title={musicEnabled ? 'Silenciar música' : 'Ativar música'}
+              className="absolute right-0 top-2 flex h-9 w-9 items-center justify-center rounded-full border border-[#2C1E48] bg-[#120C1E]/85 text-[#A599BE] transition-colors hover:border-[#A855F7] hover:text-[#FACC15] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] sm:top-6"
+            >
+              {musicEnabled ? (
+                <Volume2 className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <VolumeX className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+
             <div className="relative flex flex-col items-center text-center">
               <div
                 aria-hidden="true"
@@ -283,7 +430,7 @@ export default function App() {
             >
               <a
                 href="/votacao"
-                onClick={handleLinkClick('/votacao')}
+                onClick={handleLinkClick('/votacao', 'confirm')}
                 className="group flex min-h-[132px] flex-col items-center justify-center rounded-2xl border border-[#2C1E48] bg-[#120C1E] px-4 py-5 text-center transition-colors duration-200 hover:border-[#A855F7] hover:bg-[#170F27] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] sm:min-h-[156px] sm:p-6"
               >
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#A855F7]/15 text-[#C084FC] transition-colors group-hover:bg-[#A855F7]/25">
@@ -307,7 +454,7 @@ export default function App() {
 
               <a
                 href="/mural"
-                onClick={handleLinkClick('/mural')}
+                onClick={handleLinkClick('/mural', 'confirm')}
                 className="group flex min-h-[132px] flex-col items-center justify-center rounded-2xl border border-[#2C1E48] bg-[#120C1E] px-4 py-5 text-center transition-colors duration-200 hover:border-[#A855F7] hover:bg-[#170F27] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] sm:min-h-[156px] sm:p-6"
               >
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FACC15]/12 text-[#FACC15] transition-colors group-hover:bg-[#FACC15]/20">
@@ -330,7 +477,7 @@ export default function App() {
           <div className="mx-auto max-w-4xl">
             <a
               href="/"
-              onClick={handleLinkClick('/')}
+              onClick={handleLinkClick('/', 'back')}
               className="mb-6 inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded text-sm font-medium text-[#C8BBE4] transition-colors hover:text-[#F4EEFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC]"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -342,7 +489,10 @@ export default function App() {
                 <p className="text-sm text-[#CFC2EA]">{loadError}</p>
                 <button
                   type="button"
-                  onClick={() => void syncVotes(user)}
+                  onClick={() => {
+                    playConfirmSound();
+                    void syncVotes(user);
+                  }}
                   className="inline-flex min-h-[38px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-[#A855F7] px-4 py-1.5 text-xs font-semibold text-[#090510] transition-colors hover:bg-[#B96FFF]"
                 >
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -372,7 +522,7 @@ export default function App() {
           <div className="mx-auto max-w-4xl">
             <a
               href="/"
-              onClick={handleLinkClick('/')}
+              onClick={handleLinkClick('/', 'back')}
               className="mb-6 inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded text-sm font-medium text-[#C8BBE4] transition-colors hover:text-[#F4EEFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC]"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -390,6 +540,8 @@ export default function App() {
           <span>Um clube de leitura para gamers</span>
         </div>
       </footer>
+
+      <RetroTransition phase={transitionPhase} />
     </div>
   );
 }

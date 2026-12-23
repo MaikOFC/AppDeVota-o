@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { playButtonClickSound } from '../utils/retroAudio';
 
 interface YTPlayerInstance {
   playVideo: () => void;
@@ -224,6 +225,7 @@ export function CleanYoutubePlayer({ embedUrl, title }: CleanYoutubePlayerProps)
     if (!player || !ready) {
       return;
     }
+    playButtonClickSound();
     if (isPlaying) {
       player.pauseVideo();
       setIsPlaying(false);
@@ -246,6 +248,7 @@ export function CleanYoutubePlayer({ embedUrl, title }: CleanYoutubePlayerProps)
     if (!player || !ready) {
       return;
     }
+    playButtonClickSound();
     if (isMuted) {
       player.unMute();
       player.setVolume(100);
