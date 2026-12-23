@@ -415,7 +415,7 @@ export default function App() {
                   alt={`Logo do ${clubName}`}
                   referrerPolicy="no-referrer"
                   onError={() => setLogoFailed(true)}
-                  className="relative h-36 w-36 rounded-2xl object-contain mix-blend-lighten sm:h-44 sm:w-44"
+                  className="relative h-44 w-44 object-contain sm:h-52 sm:w-52"
                 />
               )}
 

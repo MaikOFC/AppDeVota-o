@@ -176,7 +176,7 @@ export function getBasePayload(): ClubPayload {
       nome: rawContent.clube.nome,
       lema: rawContent.clube.lema,
       descricao: rawContent.clube.descricao,
-      logoUrl: sanitizeHttpUrl(rawContent.clube.logoUrl) ?? '/assets/aistudio/image_0de4687e.png',
+      logoUrl: sanitizeHttpUrl(rawContent.clube.logoUrl) ?? '/assets/aistudio/image_49ddcc81.png',
     },
     enquete: {
       id: config.id,
