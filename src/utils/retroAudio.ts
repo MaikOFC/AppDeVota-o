@@ -2,7 +2,50 @@ let audioCtx: AudioContext | null = null;
 let bgmTimerId: number | null = null;
 let bgmMasterGain: GainNode | null = null;
 let bgmRunning = false;
+let bgmDesired = false;
 let bgmStep = 0;
+let bgmStateListeners = new Set<(playing: boolean) => void>();
+
+function notifyBgmState(): void {
+  for (const listener of bgmStateListeners) {
+    listener(bgmRunning);
+  }
+}
+
+export function subscribeHomeMusicState(listener: (playing: boolean) => void): () => void {
+  bgmStateListeners.add(listener);
+  listener(bgmRunning);
+  return () => {
+    bgmStateListeners.delete(listener);
+  };
+}
+
+function attachStateListener(ctx: AudioContext): void {
+  ctx.addEventListener('statechange', () => {
+    if (ctx.state === 'running' && bgmDesired && !bgmRunning) {
+      beginBgmLoop(ctx);
+    } else if (ctx.state !== 'running' && bgmRunning) {
+      if (bgmTimerId !== null) {
+        window.clearInterval(bgmTimerId);
+        bgmTimerId = null;
+      }
+      bgmRunning = false;
+      notifyBgmState();
+    }
+  });
+}
+
+function playSilentUnlockBuffer(ctx: AudioContext): void {
+  try {
+    const buffer = ctx.createBuffer(1, 1, 22050);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.start(0);
+  } catch {
+    // ignore unlock buffer errors
+  }
+}
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') {
@@ -16,6 +59,7 @@ function getAudioContext(): AudioContext | null {
   }
   if (!audioCtx) {
     audioCtx = new Ctx();
+    attachStateListener(audioCtx);
   }
   if (audioCtx.state === 'suspended') {
     void audioCtx.resume().catch(() => undefined);
@@ -385,8 +429,6 @@ function tickBgm() {
   bgmStep = (bgmStep + 1) % 64;
 }
 
-let bgmDesired = false;
-
 function beginBgmLoop(ctx: AudioContext): void {
   const bus = ensureBgmBus(ctx);
   const now = ctx.currentTime;
@@ -399,15 +441,20 @@ function beginBgmLoop(ctx: AudioContext): void {
     bgmStep = 0;
     tickBgm();
     bgmTimerId = window.setInterval(tickBgm, STEP_MS);
+    notifyBgmState();
   }
 }
 
-export function startHomeMusic(): boolean {
+export function startHomeMusic(fromGesture = false): boolean {
   try {
     bgmDesired = true;
     const ctx = getAudioContext();
     if (!ctx) {
       return false;
+    }
+
+    if (fromGesture) {
+      playSilentUnlockBuffer(ctx);
     }
 
     if (ctx.state === 'running') {
@@ -436,7 +483,11 @@ export function stopHomeMusic(fadeMs = 320): void {
       window.clearInterval(bgmTimerId);
       bgmTimerId = null;
     }
+    const wasRunning = bgmRunning;
     bgmRunning = false;
+    if (wasRunning) {
+      notifyBgmState();
+    }
 
     if (audioCtx && bgmMasterGain) {
       const now = audioCtx.currentTime;

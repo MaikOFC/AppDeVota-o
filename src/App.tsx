@@ -20,6 +20,7 @@ import {
   playConfirmSound,
   startHomeMusic,
   stopHomeMusic,
+  subscribeHomeMusicState,
 } from './utils/retroAudio';
 
 const MUSIC_STORAGE_KEY = 'clube-music-enabled';
@@ -65,6 +66,7 @@ export default function App() {
       return true;
     }
   });
+  const [musicPlaying, setMusicPlaying] = useState<boolean>(false);
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const transitionTimersRef = useRef<number[]>([]);
@@ -75,6 +77,10 @@ export default function App() {
       window.clearTimeout(id);
     }
     transitionTimersRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    return subscribeHomeMusicState(setMusicPlaying);
   }, []);
 
   useEffect(() => {
@@ -90,22 +96,53 @@ export default function App() {
       return;
     }
 
-    startHomeMusic();
-
-    function unlockOnInteraction() {
-      startHomeMusic();
+    const startedImmediately = startHomeMusic(false);
+    if (startedImmediately) {
+      return;
     }
 
-    window.addEventListener('pointerdown', unlockOnInteraction, { once: true, passive: true });
-    window.addEventListener('keydown', unlockOnInteraction, { once: true, passive: true });
+    const events: Array<keyof WindowEventMap> = [
+      'pointerdown',
+      'pointerup',
+      'touchend',
+      'click',
+      'keydown',
+    ];
 
-    return () => {
-      window.removeEventListener('pointerdown', unlockOnInteraction);
-      window.removeEventListener('keydown', unlockOnInteraction);
-    };
+    function cleanupListeners() {
+      for (const evt of events) {
+        window.removeEventListener(evt, unlockOnInteraction, true);
+      }
+    }
+
+    function unlockOnInteraction(event: Event) {
+      if (
+        event.target instanceof Element &&
+        event.target.closest('[data-music-toggle="true"]')
+      ) {
+        return;
+      }
+      if (startHomeMusic(true)) {
+        cleanupListeners();
+      }
+    }
+
+    for (const evt of events) {
+      window.addEventListener(evt, unlockOnInteraction, { capture: true, passive: true });
+    }
+
+    return cleanupListeners;
   }, [route, musicEnabled]);
 
   function handleToggleMusic() {
+    // If music is enabled in preferences but browser autoplay blocked it,
+    // the first click on the button starts playback instead of muting it.
+    if (musicEnabled && !musicPlaying) {
+      playConfirmSound();
+      startHomeMusic(true);
+      return;
+    }
+
     const next = !musicEnabled;
     setMusicEnabled(next);
     try {
@@ -115,7 +152,7 @@ export default function App() {
     }
     if (next) {
       playConfirmSound();
-      startHomeMusic();
+      startHomeMusic(true);
     } else {
       playBackSound();
       stopHomeMusic(220);
@@ -387,13 +424,24 @@ export default function App() {
           <div className="relative mx-auto flex max-w-md flex-col items-center justify-center py-4 sm:max-w-xl sm:py-10">
             <button
               type="button"
+              data-music-toggle="true"
               onClick={handleToggleMusic}
-              aria-pressed={musicEnabled}
-              aria-label={musicEnabled ? 'Silenciar música da tela inicial' : 'Ativar música da tela inicial'}
-              title={musicEnabled ? 'Silenciar música' : 'Ativar música'}
-              className="absolute right-0 top-2 flex h-9 w-9 items-center justify-center rounded-full border border-[#2C1E48] bg-[#120C1E]/85 text-[#A599BE] transition-colors hover:border-[#A855F7] hover:text-[#FACC15] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] sm:top-6"
+              aria-pressed={musicEnabled && musicPlaying}
+              aria-label={
+                musicEnabled && musicPlaying
+                  ? 'Silenciar música da tela inicial'
+                  : 'Ativar música da tela inicial'
+              }
+              title={
+                musicEnabled && musicPlaying ? 'Silenciar música' : 'Ativar música'
+              }
+              className={`absolute right-0 top-2 flex h-9 w-9 items-center justify-center rounded-full border bg-[#120C1E]/85 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] sm:top-6 ${
+                musicEnabled && musicPlaying
+                  ? 'border-[#A855F7]/70 text-[#FACC15] hover:border-[#C084FC]'
+                  : 'border-[#2C1E48] text-[#A599BE] hover:border-[#A855F7] hover:text-[#FACC15]'
+              }`}
             >
-              {musicEnabled ? (
+              {musicEnabled && musicPlaying ? (
                 <Volume2 className="h-4 w-4" aria-hidden="true" />
               ) : (
                 <VolumeX className="h-4 w-4" aria-hidden="true" />
