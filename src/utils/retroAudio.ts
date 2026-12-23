@@ -452,6 +452,8 @@ function pauseSafeRoom(fadeMs = 280): void {
   }, fadeMs + 80);
 }
 
+let safeRoomPlayToken = 0;
+
 function startSafeRoom(fadeMs = 420): boolean {
   const audio = ensureSafeRoomAudio();
   if (!audio) {
@@ -459,14 +461,21 @@ function startSafeRoom(fadeMs = 420): boolean {
   }
 
   cancelSafeRoomFade();
+  const token = ++safeRoomPlayToken;
   const playPromise = audio.play();
 
   if (playPromise && typeof playPromise.then === 'function') {
     void playPromise
       .then(() => {
+        if (token !== safeRoomPlayToken) {
+          return;
+        }
         if (currentTrackId !== 'safe-room' || !shouldBgmPlayNow()) {
           audio.pause();
           return;
+        }
+        if (audio.volume < 0.08) {
+          audio.volume = 0.08;
         }
         fadeSafeRoomVolume(audio, SAFE_ROOM_TARGET_VOLUME, fadeMs);
         if (!bgmRunning) {
@@ -475,12 +484,23 @@ function startSafeRoom(fadeMs = 420): boolean {
         }
       })
       .catch(() => {
+        if (token !== safeRoomPlayToken) {
+          return;
+        }
         if (currentTrackId === 'safe-room' && bgmRunning) {
           bgmRunning = false;
           notifyBgmState();
         }
       });
-  } else if (!audio.paused) {
+    // Do NOT trust audio.paused synchronously: browsers optimistically flip it
+    // to false before rejecting autoplay promises with NotAllowedError.
+    return bgmRunning;
+  }
+
+  if (!audio.paused) {
+    if (audio.volume < 0.08) {
+      audio.volume = 0.08;
+    }
     fadeSafeRoomVolume(audio, SAFE_ROOM_TARGET_VOLUME, fadeMs);
     if (!bgmRunning) {
       bgmRunning = true;
@@ -489,7 +509,7 @@ function startSafeRoom(fadeMs = 420): boolean {
     return true;
   }
 
-  return !audio.paused;
+  return false;
 }
 
 // ---------------------------------------------------------------------------

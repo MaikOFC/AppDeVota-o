@@ -109,10 +109,7 @@ export default function App() {
       return;
     }
 
-    const startedImmediately = startHomeMusic(false);
-    if (startedImmediately) {
-      return;
-    }
+    startHomeMusic(false);
 
     const events: Array<keyof WindowEventMap> = [
       'pointerdown',
@@ -122,11 +119,7 @@ export default function App() {
       'keydown',
     ];
 
-    function cleanupListeners() {
-      for (const evt of events) {
-        window.removeEventListener(evt, unlockOnInteraction, true);
-      }
-    }
+    let listenersAttached = false;
 
     function unlockOnInteraction(event: Event) {
       if (
@@ -138,16 +131,41 @@ export default function App() {
       if (isPausedByVideo()) {
         return;
       }
-      if (startHomeMusic(true)) {
-        cleanupListeners();
+      startHomeMusic(true);
+    }
+
+    function attachListeners() {
+      if (listenersAttached) {
+        return;
+      }
+      listenersAttached = true;
+      for (const evt of events) {
+        window.addEventListener(evt, unlockOnInteraction, { capture: true, passive: true });
       }
     }
 
-    for (const evt of events) {
-      window.addEventListener(evt, unlockOnInteraction, { capture: true, passive: true });
+    function detachListeners() {
+      if (!listenersAttached) {
+        return;
+      }
+      listenersAttached = false;
+      for (const evt of events) {
+        window.removeEventListener(evt, unlockOnInteraction, true);
+      }
     }
 
-    return cleanupListeners;
+    const unsubscribe = subscribeHomeMusicState((playing) => {
+      if (playing) {
+        detachListeners();
+      } else if (!isPausedByVideo()) {
+        attachListeners();
+      }
+    });
+
+    return () => {
+      unsubscribe();
+      detachListeners();
+    };
   }, [musicEnabled]);
 
   useEffect(() => {
