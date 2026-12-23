@@ -404,12 +404,20 @@ function ensureSafeRoomAudio(): HTMLAudioElement | null {
   const audio = new Audio(SAFE_ROOM_SRC);
   audio.loop = false;
   audio.preload = 'auto';
-  audio.volume = 0;
+  audio.volume = SAFE_ROOM_TARGET_VOLUME;
 
   audio.addEventListener('playing', () => {
-    if (currentTrackId === 'safe-room' && shouldBgmPlayNow() && !bgmRunning) {
-      bgmRunning = true;
-      notifyBgmState();
+    if (currentTrackId === 'safe-room' && shouldBgmPlayNow()) {
+      if (audio.volume < SAFE_ROOM_TARGET_VOLUME) {
+        if (audio.volume < 0.08) {
+          audio.volume = 0.08;
+        }
+        fadeSafeRoomVolume(audio, SAFE_ROOM_TARGET_VOLUME, 380);
+      }
+      if (!bgmRunning) {
+        bgmRunning = true;
+        notifyBgmState();
+      }
     }
   });
 
@@ -452,7 +460,7 @@ function pauseSafeRoom(fadeMs = 280): void {
   }, fadeMs + 80);
 }
 
-let safeRoomPlayToken = 0;
+let safeRoomPlayInFlight = false;
 
 function startSafeRoom(fadeMs = 420): boolean {
   const audio = ensureSafeRoomAudio();
@@ -460,33 +468,43 @@ function startSafeRoom(fadeMs = 420): boolean {
     return false;
   }
 
+  // If already playing and audible, just ensure volume reaches target
+  if (!audio.paused && bgmRunning) {
+    if (audio.volume < SAFE_ROOM_TARGET_VOLUME) {
+      fadeSafeRoomVolume(audio, SAFE_ROOM_TARGET_VOLUME, fadeMs);
+    }
+    return true;
+  }
+
+  if (safeRoomPlayInFlight) {
+    return bgmRunning;
+  }
+
   cancelSafeRoomFade();
-  const token = ++safeRoomPlayToken;
+  safeRoomPlayInFlight = true;
   const playPromise = audio.play();
 
   if (playPromise && typeof playPromise.then === 'function') {
     void playPromise
       .then(() => {
-        if (token !== safeRoomPlayToken) {
-          return;
-        }
+        safeRoomPlayInFlight = false;
         if (currentTrackId !== 'safe-room' || !shouldBgmPlayNow()) {
           audio.pause();
           return;
         }
-        if (audio.volume < 0.08) {
-          audio.volume = 0.08;
+        if (audio.volume < SAFE_ROOM_TARGET_VOLUME) {
+          if (audio.volume < 0.08) {
+            audio.volume = 0.08;
+          }
+          fadeSafeRoomVolume(audio, SAFE_ROOM_TARGET_VOLUME, fadeMs);
         }
-        fadeSafeRoomVolume(audio, SAFE_ROOM_TARGET_VOLUME, fadeMs);
         if (!bgmRunning) {
           bgmRunning = true;
           notifyBgmState();
         }
       })
       .catch(() => {
-        if (token !== safeRoomPlayToken) {
-          return;
-        }
+        safeRoomPlayInFlight = false;
         if (currentTrackId === 'safe-room' && bgmRunning) {
           bgmRunning = false;
           notifyBgmState();
@@ -497,11 +515,11 @@ function startSafeRoom(fadeMs = 420): boolean {
     return bgmRunning;
   }
 
+  safeRoomPlayInFlight = false;
   if (!audio.paused) {
-    if (audio.volume < 0.08) {
-      audio.volume = 0.08;
+    if (audio.volume < SAFE_ROOM_TARGET_VOLUME) {
+      fadeSafeRoomVolume(audio, SAFE_ROOM_TARGET_VOLUME, fadeMs);
     }
-    fadeSafeRoomVolume(audio, SAFE_ROOM_TARGET_VOLUME, fadeMs);
     if (!bgmRunning) {
       bgmRunning = true;
       notifyBgmState();
