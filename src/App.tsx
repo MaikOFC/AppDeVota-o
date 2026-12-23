@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { ArrowLeft, ArrowRight, BookOpen, Gamepad2, RefreshCw, Volume2, VolumeX, Vote } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Check, Gamepad2, Music, RefreshCw, Volume2, VolumeX, Vote } from 'lucide-react';
 import { NoticeBoardBlock } from './components/NoticeBoardBlock';
 import { RetroTransition, type TransitionPhase } from './components/RetroTransition';
 import { VotingBlock } from './components/VotingBlock';
@@ -13,17 +13,22 @@ import {
 } from './services/clubService';
 import type { ClubPayload } from './types';
 import {
+  HOME_TRACKS,
+  getHomeTrack,
   playBackSound,
   playBlocksBuildSound,
   playBlocksDeconstructSound,
   playButtonClickSound,
   playConfirmSound,
+  setHomeTrack,
   startHomeMusic,
   stopHomeMusic,
   subscribeHomeMusicState,
+  type HomeTrackId,
 } from './utils/retroAudio';
 
 const MUSIC_STORAGE_KEY = 'clube-music-enabled';
+const MUSIC_TRACK_STORAGE_KEY = 'clube-music-track';
 const WIPE_COVER_MS = 710;
 const WIPE_REVEAL_MS = 730;
 
@@ -67,8 +72,24 @@ export default function App() {
     }
   });
   const [musicPlaying, setMusicPlaying] = useState<boolean>(false);
+  const [selectedTrack, setSelectedTrack] = useState<HomeTrackId>(() => {
+    if (typeof window === 'undefined') {
+      return getHomeTrack();
+    }
+    try {
+      const saved = window.localStorage.getItem(MUSIC_TRACK_STORAGE_KEY);
+      if (saved) {
+        return setHomeTrack(saved);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return getHomeTrack();
+  });
+  const [trackMenuOpen, setTrackMenuOpen] = useState<boolean>(false);
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const musicMenuRef = useRef<HTMLDivElement | null>(null);
   const transitionTimersRef = useRef<number[]>([]);
   const transitioningRef = useRef<boolean>(false);
 
@@ -134,6 +155,39 @@ export default function App() {
     return cleanupListeners;
   }, [route, musicEnabled]);
 
+  useEffect(() => {
+    if (!trackMenuOpen) {
+      return;
+    }
+    function handlePointerDown(event: PointerEvent) {
+      if (
+        musicMenuRef.current &&
+        event.target instanceof Node &&
+        !musicMenuRef.current.contains(event.target)
+      ) {
+        setTrackMenuOpen(false);
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        playBackSound();
+        setTrackMenuOpen(false);
+      }
+    }
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [trackMenuOpen]);
+
+  useEffect(() => {
+    if (route !== '/') {
+      setTrackMenuOpen(false);
+    }
+  }, [route]);
+
   function handleToggleMusic() {
     // If music is enabled in preferences but browser autoplay blocked it,
     // the first click on the button starts playback instead of muting it.
@@ -157,6 +211,20 @@ export default function App() {
       playBackSound();
       stopHomeMusic(220);
     }
+  }
+
+  function handleSelectTrack(trackId: HomeTrackId) {
+    const applied = setHomeTrack(trackId);
+    setSelectedTrack(applied);
+    setMusicEnabled(true);
+    try {
+      window.localStorage.setItem(MUSIC_TRACK_STORAGE_KEY, applied);
+      window.localStorage.setItem(MUSIC_STORAGE_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+    playButtonClickSound();
+    startHomeMusic(true);
   }
 
   const runTransition = useCallback((onMidpoint?: () => void) => {
@@ -422,31 +490,99 @@ export default function App() {
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-8 pt-6 sm:px-6 sm:pb-14 sm:pt-10 lg:px-8">
         {route === '/' ? (
           <div className="relative mx-auto flex max-w-md flex-col items-center justify-center py-4 sm:max-w-xl sm:py-10">
-            <button
-              type="button"
+            <div
+              ref={musicMenuRef}
               data-music-toggle="true"
-              onClick={handleToggleMusic}
-              aria-pressed={musicEnabled && musicPlaying}
-              aria-label={
-                musicEnabled && musicPlaying
-                  ? 'Silenciar música da tela inicial'
-                  : 'Ativar música da tela inicial'
-              }
-              title={
-                musicEnabled && musicPlaying ? 'Silenciar música' : 'Ativar música'
-              }
-              className={`absolute right-0 top-2 flex h-9 w-9 items-center justify-center rounded-full border bg-[#120C1E]/85 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] sm:top-6 ${
-                musicEnabled && musicPlaying
-                  ? 'border-[#A855F7]/70 text-[#FACC15] hover:border-[#C084FC]'
-                  : 'border-[#2C1E48] text-[#A599BE] hover:border-[#A855F7] hover:text-[#FACC15]'
-              }`}
+              className="absolute right-0 top-2 z-20 flex items-center gap-1.5 sm:top-6"
             >
-              {musicEnabled && musicPlaying ? (
-                <Volume2 className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <VolumeX className="h-4 w-4" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => {
+                  playButtonClickSound();
+                  setTrackMenuOpen((open) => !open);
+                }}
+                aria-expanded={trackMenuOpen}
+                aria-haspopup="menu"
+                aria-label="Escolher música da tela inicial"
+                title="Trocar música"
+                className={`flex h-9 w-9 items-center justify-center rounded-full border bg-[#120C1E]/85 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] ${
+                  trackMenuOpen
+                    ? 'border-[#A855F7] text-[#F4EEFF]'
+                    : 'border-[#2C1E48] text-[#A599BE] hover:border-[#A855F7] hover:text-[#F4EEFF]'
+                }`}
+              >
+                <Music className="h-4 w-4" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleMusic}
+                aria-pressed={musicEnabled && musicPlaying}
+                aria-label={
+                  musicEnabled && musicPlaying
+                    ? 'Silenciar música da tela inicial'
+                    : 'Ativar música da tela inicial'
+                }
+                title={
+                  musicEnabled && musicPlaying ? 'Silenciar música' : 'Ativar música'
+                }
+                className={`flex h-9 w-9 items-center justify-center rounded-full border bg-[#120C1E]/85 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] ${
+                  musicEnabled && musicPlaying
+                    ? 'border-[#A855F7]/70 text-[#FACC15] hover:border-[#C084FC]'
+                    : 'border-[#2C1E48] text-[#A599BE] hover:border-[#A855F7] hover:text-[#FACC15]'
+                }`}
+              >
+                {musicEnabled && musicPlaying ? (
+                  <Volume2 className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <VolumeX className="h-4 w-4" aria-hidden="true" />
+                )}
+              </button>
+
+              {trackMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Estilos de música"
+                  className="absolute right-0 top-11 w-60 overflow-hidden rounded-2xl border border-[#3B2A5F] bg-[#120C1E]/95 p-1.5 backdrop-blur-md"
+                >
+                  <p className="px-2.5 pb-1 pt-1 text-[11px] font-medium tracking-wide text-[#8F7EB3]">
+                    Música da tela inicial
+                  </p>
+                  {HOME_TRACKS.map((track) => {
+                    const isActive = selectedTrack === track.id;
+                    return (
+                      <button
+                        key={track.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={isActive}
+                        onClick={() => handleSelectTrack(track.id)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] ${
+                          isActive
+                            ? 'bg-[#A855F7]/20 text-[#F4EEFF]'
+                            : 'text-[#CFC2EA] hover:bg-[#1E1433]'
+                        }`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate text-xs font-semibold">
+                            {track.label}
+                          </span>
+                          <span className="block truncate text-[11px] text-[#9B8AB9]">
+                            {track.subtitle}
+                          </span>
+                        </span>
+                        {isActive && (
+                          <Check
+                            className="h-3.5 w-3.5 shrink-0 text-[#FACC15]"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               )}
-            </button>
+            </div>
 
             <div className="relative flex flex-col items-center text-center">
               <div
