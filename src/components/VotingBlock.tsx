@@ -115,8 +115,21 @@ export function VotingBlock({
     [enquete.jogos, selectedGameIds]
   );
 
+  const alphabeticalGames = useMemo(
+    () =>
+      [...enquete.jogos].sort((a, b) =>
+        a.titulo.localeCompare(b.titulo, 'pt-BR', { sensitivity: 'base' })
+      ),
+    [enquete.jogos]
+  );
+
   const rankedGames = useMemo(
-    () => [...enquete.jogos].sort((a, b) => b.votos - a.votos),
+    () =>
+      [...enquete.jogos].sort(
+        (a, b) =>
+          b.votos - a.votos ||
+          a.titulo.localeCompare(b.titulo, 'pt-BR', { sensitivity: 'base' })
+      ),
     [enquete.jogos]
   );
 
@@ -305,7 +318,7 @@ export function VotingBlock({
               aria-labelledby="votacao-titulo"
               className="flex flex-col divide-y divide-[#251A3B] border-t border-b border-[#251A3B]"
             >
-              {enquete.jogos.map((game) => {
+              {alphabeticalGames.map((game) => {
                 const isSelected = selectedGameIds.includes(game.id);
                 const isUserVote = meuVoto?.jogosIds.includes(game.id) ?? false;
                 const isExpanded = expandedGameId === game.id;
