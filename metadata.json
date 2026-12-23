@@ -1,0 +1,6 @@
+{
+  "name": "Clube dos Gaymers",
+  "description": "Votação de jogos e mural de avisos do Clube dos Gaymers — lê, joga e discute.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

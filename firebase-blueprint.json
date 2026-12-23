@@ -1,0 +1,75 @@
+{
+  "entities": {
+    "Round": {
+      "title": "Round",
+      "description": "Estado agregado de uma rodada de votação contendo apenas o contador de votos para garantir votação secreta até todos votarem.",
+      "type": "object",
+      "properties": {
+        "roundId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identificador da rodada correspondente ao id em data/conteudo.json."
+        },
+        "voteCount": {
+          "type": "integer",
+          "description": "Quantidade total de participantes que já votaram nesta rodada."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor da última atualização de voto."
+        }
+      },
+      "required": ["roundId", "voteCount", "updatedAt"]
+    },
+    "Vote": {
+      "title": "Vote",
+      "description": "Voto individual de um participante autenticado, identificado pelo UID da conta Google para impedir votos duplicados.",
+      "type": "object",
+      "properties": {
+        "roundId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identificador da rodada."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do usuário autenticado que registrou o voto."
+        },
+        "pessoa": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "description": "Nome exibido nos resultados finais após todos votarem."
+        },
+        "jogosIds": {
+          "type": "array",
+          "description": "Lista com 1 ou 2 IDs de jogos escolhidos pelo participante."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor no momento da votação."
+        }
+      },
+      "required": ["roundId", "ownerUid", "pessoa", "jogosIds", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/rounds/{roundId}": {
+      "schema": { "$ref": "#/entities/Round" },
+      "description": "Documento agregador com o contador público (para usuários autenticados) de votos da rodada."
+    },
+    "/rounds/{roundId}/votes/{userId}": {
+      "schema": { "$ref": "#/entities/Vote" },
+      "description": "Voto único por usuário autenticado. Leitura de votos de terceiros só é liberada quando voteCount >= 8."
+    }
+  }
+}

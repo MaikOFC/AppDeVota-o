@@ -1,0 +1,166 @@
+{
+  "clube": {
+    "nome": "Clube dos Gaymers",
+    "lema": "",
+    "descricao": "",
+    "logoUrl": "/assets/aistudio/image_0de4687e.png"
+  },
+  "enquete": {
+    "id": "rodada-01",
+    "titulo": "Próximo jogo da rodada",
+    "subtitulo": "Escolha o título que vamos jogar e discutir juntos no próximo encontro.",
+    "encerramento": "30 de dezembro de 2026",
+    "ativa": true,
+    "regras": {
+      "totalParticipantes": 8,
+      "maxJogosPorVoto": 2,
+      "bloquearMesmoNavegador": true,
+      "mostrarNomesNosResultados": true
+    },
+    "jogos": [
+      {
+        "id": "shadow-of-the-colossus",
+        "titulo": "Shadow of the Colossus",
+        "genero": "Ação e aventura",
+        "plataformas": "PS2 · PS3 · PS4",
+        "duracao": "~8h",
+        "ano": 2005,
+        "sinopse": "Em uma terra silenciosa e deserta, um jovem cavalga para derrotar dezesseis colossos gigantes em busca de um milagre proibido.",
+        "youtubeUrl": "https://youtu.be/jnPRiX0fe8A?is=bO8wY-Gy-v4fgbSG"
+      },
+      {
+        "id": "ocarina-of-time",
+        "titulo": "Ocarina of Time",
+        "genero": "Ação e aventura",
+        "plataformas": "N64 · 3DS · Switch",
+        "duracao": "~26h",
+        "ano": 1998,
+        "sinopse": "Link atravessa Hyrule entre a infância e a vida adulta usando uma ocarina mágica para impedir o plano de Ganondorf.",
+        "youtubeUrl": ""
+      },
+      {
+        "id": "god-hand",
+        "titulo": "God Hand",
+        "genero": "Beat 'em up",
+        "plataformas": "PS2",
+        "duracao": "~12h",
+        "ano": 2006,
+        "sinopse": "Gene recebe o lendário braço direito de Deus e enfrenta gangues e demônios em combates rápidos e cheios de humor.",
+        "youtubeUrl": ""
+      },
+      {
+        "id": "a-lenda-do-heroi",
+        "titulo": "A Lenda do Herói",
+        "genero": "Plataforma musical",
+        "plataformas": "PC · PS4 · Xbox · Switch",
+        "duracao": "~6h",
+        "ano": 2016,
+        "sinopse": "Aventura brasileira de plataforma em que a trilha sonora é cantada em tempo real, narrando exatamente o que você faz.",
+        "youtubeUrl": ""
+      },
+      {
+        "id": "pathologic-2",
+        "titulo": "Pathologic 2",
+        "genero": "Sobrevivência narrativa",
+        "plataformas": "PC · PS4 · Xbox One",
+        "duracao": "~28h",
+        "ano": 2019,
+        "sinopse": "Você tem doze dias para tentar salvar uma cidade isolada de uma praga mortal onde cada decisão cobra um preço pesado.",
+        "youtubeUrl": ""
+      },
+      {
+        "id": "hades",
+        "titulo": "Hades",
+        "genero": "Roguelike de ação",
+        "plataformas": "PC · PS · Xbox · Switch",
+        "duracao": "~22h",
+        "ano": 2020,
+        "sinopse": "Zagreus tenta escapar do submundo com ajuda dos deuses do Olimpo em uma história cheia de personagens carismáticos.",
+        "youtubeUrl": ""
+      },
+      {
+        "id": "bioshock",
+        "titulo": "BioShock",
+        "genero": "FPS narrativo",
+        "plataformas": "PC · PS · Xbox · Switch",
+        "duracao": "~12h",
+        "ano": 2007,
+        "sinopse": "Após um acidente de avião, você descobre Rapture, uma cidade subaquática em ruínas moldada por ambição e ciência sem limites.",
+        "youtubeUrl": ""
+      },
+      {
+        "id": "graveyard-keeper",
+        "titulo": "Graveyard Keeper",
+        "genero": "Simulação e gestão",
+        "plataformas": "PC · PS · Xbox · Switch",
+        "duracao": "~45h",
+        "ano": 2018,
+        "sinopse": "Gerencie um cemitério medieval com humor ácido enquanto explora masmorras, faz alquimia e tenta voltar para casa.",
+        "youtubeUrl": ""
+      },
+      {
+        "id": "chrono-trigger",
+        "titulo": "Chrono Trigger",
+        "genero": "RPG por turnos",
+        "plataformas": "SNES · PC · Mobile",
+        "duracao": "~24h",
+        "ano": 1995,
+        "sinopse": "Um grupo improvável viaja por diferentes épocas do passado e do futuro para impedir a destruição do mundo.",
+        "youtubeUrl": ""
+      },
+      {
+        "id": "dying-light",
+        "titulo": "Dying Light",
+        "genero": "Ação e sobrevivência",
+        "plataformas": "PC · PS · Xbox · Switch",
+        "duracao": "~18h",
+        "ano": 2015,
+        "sinopse": "Combine parkour e combate em uma cidade tomada por infectados, onde cair da luz do dia muda completamente as regras.",
+        "youtubeUrl": ""
+      },
+      {
+        "id": "metroid-prime",
+        "titulo": "Metroid Prime",
+        "genero": "Ação e exploração",
+        "plataformas": "GameCube · Wii · Switch",
+        "duracao": "~14h",
+        "ano": 2002,
+        "sinopse": "Na pele de Samus Aran, explore o planeta Tallon IV em primeira pessoa decifrando ruínas, escaneando criaturas e desbloqueando áreas.",
+        "youtubeUrl": ""
+      },
+      {
+        "id": "amnesia-the-bunker",
+        "titulo": "Amnesia: The Bunker",
+        "genero": "Terror e sobrevivência",
+        "plataformas": "PC · PS · Xbox",
+        "duracao": "~5h",
+        "ano": 2023,
+        "sinopse": "Preso em um bunker da Primeira Guerra Mundial, use engenhosidade e pouca luz para escapar de uma ameaça implacável.",
+        "youtubeUrl": ""
+      },
+      {
+        "id": "control",
+        "titulo": "Control",
+        "genero": "Ação e mistério",
+        "plataformas": "PC · PS · Xbox · Switch",
+        "duracao": "~12h",
+        "ano": 2019,
+        "sinopse": "Jesse Faden entra em uma agência secreta mutável tomada por uma força sobrenatural e desbloqueia poderes telecinéticos.",
+        "youtubeUrl": ""
+      }
+    ]
+  },
+  "mural": [
+    {
+      "id": "aviso-inicial",
+      "tipo": "Post",
+      "fixado": false,
+      "titulo": "",
+      "data": "",
+      "autor": "",
+      "resumo": "Aqui será postado o link dos jogos e passos para instalar ele",
+      "conteudo": [],
+      "links": []
+    }
+  ]
+}

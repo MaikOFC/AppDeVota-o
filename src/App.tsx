@@ -1,0 +1,395 @@
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { ArrowLeft, ArrowRight, BookOpen, Gamepad2, RefreshCw, Vote } from 'lucide-react';
+import { NoticeBoardBlock } from './components/NoticeBoardBlock';
+import { VotingBlock } from './components/VotingBlock';
+import { auth, googleProvider } from './firebase';
+import {
+  getBasePayload,
+  loadClubPayloadFromFirestore,
+  submitVoteToFirestore,
+  VoteValidationError,
+} from './services/clubService';
+import type { ClubPayload } from './types';
+
+type RoutePath = '/' | '/votacao' | '/mural';
+
+function normalizeRoute(pathname: string): RoutePath {
+  const cleaned = pathname.replace(/\/+$/, '') || '/';
+  if (cleaned === '/votacao') {
+    return '/votacao';
+  }
+  if (cleaned === '/mural') {
+    return '/mural';
+  }
+  return '/';
+}
+
+export default function App() {
+  const [route, setRoute] = useState<RoutePath>(() =>
+    typeof window !== 'undefined' ? normalizeRoute(window.location.pathname) : '/'
+  );
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [signingIn, setSigningIn] = useState<boolean>(false);
+  const [authError, setAuthError] = useState<string>('');
+
+  const [data, setData] = useState<ClubPayload>(() => getBasePayload());
+  const [syncing, setSyncing] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string>('');
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [activeTab, setActiveTab] = useState<'votar' | 'resultado'>('votar');
+  const [logoFailed, setLogoFailed] = useState<boolean>(false);
+
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+
+  const navigate = useCallback((target: RoutePath) => {
+    if (typeof window !== 'undefined' && normalizeRoute(window.location.pathname) !== target) {
+      window.history.pushState({}, '', target);
+    }
+    setRoute(target);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  useEffect(() => {
+    function handlePopState() {
+      setRoute(normalizeRoute(window.location.pathname));
+    }
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const syncVotes = useCallback(async (currentUser: User | null) => {
+    if (!currentUser) {
+      setData(getBasePayload());
+      setLoadError('');
+      setActiveTab('votar');
+      return;
+    }
+
+    setSyncing(true);
+    setLoadError('');
+    try {
+      const payload = await loadClubPayloadFromFirestore(currentUser);
+      setData(payload);
+      if (payload.enquete.resultadosLiberados) {
+        setActiveTab('resultado');
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('Quota exceeded')) {
+        setLoadError('Limite diário gratuito do banco atingido. Tente novamente amanhã.');
+      } else {
+        setLoadError('Não conseguimos carregar o status da votação agora.');
+      }
+    } finally {
+      setSyncing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+      setAuthReady(true);
+      void syncVotes(currentUser);
+    });
+    return unsubscribe;
+  }, [syncVotes]);
+
+  async function handleSignIn() {
+    setSigningIn(true);
+    setAuthError('');
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (error) {
+      const code = (error as { code?: string }).code ?? '';
+      if (code === 'auth/popup-closed-by-user') {
+        setAuthError('Login cancelado.');
+      } else if (code === 'auth/unauthorized-domain') {
+        setAuthError('Este domínio ainda não foi autorizado no Firebase Authentication.');
+      } else {
+        setAuthError('Não foi possível entrar com sua conta Google.');
+      }
+    } finally {
+      setSigningIn(false);
+    }
+  }
+
+  async function handleSignOut() {
+    try {
+      await signOut(auth);
+    } catch {
+      // ignore sign-out errors
+    }
+  }
+
+  async function handleVote(
+    nome: string,
+    jogosIds: string[]
+  ): Promise<{ ok: boolean; erro?: string }> {
+    if (!user) {
+      return { ok: false, erro: 'Entre com sua conta Google antes de votar.' };
+    }
+    setSubmitting(true);
+    try {
+      const updated = await submitVoteToFirestore(user, nome, jogosIds);
+      setData(updated);
+      if (updated.enquete.resultadosLiberados) {
+        setActiveTab('resultado');
+      }
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof VoteValidationError) {
+        return { ok: false, erro: error.message };
+      }
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('Quota exceeded')) {
+        return {
+          ok: false,
+          erro: 'Limite diário gratuito do banco atingido. Tente novamente amanhã.',
+        };
+      }
+      return {
+        ok: false,
+        erro: 'Não foi possível salvar seu voto agora. Verifique se já votou ou tente novamente.',
+      };
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function handleLinkClick(target: RoutePath) {
+    return (event: MouseEvent<HTMLAnchorElement>) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      navigate(target);
+    };
+  }
+
+  function handlePrimaryAction() {
+    if (data.enquete.resultadosLiberados) {
+      setActiveTab('resultado');
+      navigate('/votacao');
+      return;
+    }
+    setActiveTab('votar');
+    navigate('/votacao');
+    if (user && !data.meuVoto) {
+      window.setTimeout(() => {
+        nameInputRef.current?.focus({ preventScroll: true });
+      }, 100);
+    }
+  }
+
+  const clubName = data.clube.nome;
+  const clubLogo = data.clube.logoUrl;
+
+  return (
+    <div className="club-backdrop flex min-h-screen flex-col text-[#F4EEFF]">
+      <header className="sticky top-0 z-30 border-b border-[#24193B]/90 bg-[#090510]/90 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
+          <a
+            href="/"
+            onClick={handleLinkClick('/')}
+            className="whitespace-nowrap shrink-0 rounded font-display text-lg font-bold tracking-wide text-[#F4EEFF] transition-colors hover:text-[#C084FC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] sm:text-xl"
+          >
+            {clubName}
+          </a>
+
+          <nav
+            aria-label="Navegação principal"
+            className="hidden items-center gap-6 text-sm font-medium sm:flex"
+          >
+            <a
+              href="/"
+              onClick={handleLinkClick('/')}
+              aria-current={route === '/' ? 'page' : undefined}
+              className={`whitespace-nowrap shrink-0 rounded underline-offset-4 transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] ${
+                route === '/' ? 'text-[#F4EEFF]' : 'text-[#A599BE] hover:text-[#F4EEFF]'
+              }`}
+            >
+              Início
+            </a>
+            <a
+              href="/votacao"
+              onClick={handleLinkClick('/votacao')}
+              aria-current={route === '/votacao' ? 'page' : undefined}
+              className={`whitespace-nowrap shrink-0 rounded underline-offset-4 transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] ${
+                route === '/votacao' ? 'text-[#F4EEFF]' : 'text-[#A599BE] hover:text-[#F4EEFF]'
+              }`}
+            >
+              Votação
+            </a>
+            <a
+              href="/mural"
+              onClick={handleLinkClick('/mural')}
+              aria-current={route === '/mural' ? 'page' : undefined}
+              className={`whitespace-nowrap shrink-0 rounded underline-offset-4 transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] ${
+                route === '/mural' ? 'text-[#F4EEFF]' : 'text-[#A599BE] hover:text-[#F4EEFF]'
+              }`}
+            >
+              Mural
+            </a>
+          </nav>
+
+          <div className="flex shrink-0 items-center">
+            <button
+              type="button"
+              onClick={handlePrimaryAction}
+              className="min-h-[40px] whitespace-nowrap shrink-0 rounded-xl bg-[#A855F7] px-4 py-2 text-sm font-semibold text-[#090510] transition-colors hover:bg-[#B96FFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
+            >
+              {data.enquete.resultadosLiberados
+                ? 'Ver resultado'
+                : data.meuVoto
+                ? 'Meu voto'
+                : 'Votar agora'}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-8 pt-6 sm:px-6 sm:pb-14 sm:pt-10 lg:px-8">
+        {route === '/' ? (
+          <div className="mx-auto flex max-w-md flex-col items-center justify-center py-4 sm:max-w-xl sm:py-10">
+            <div className="relative flex flex-col items-center text-center">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-2 h-36 w-36 rounded-full bg-[#A855F7]/20 blur-2xl sm:h-44 sm:w-44"
+              />
+              {logoFailed ? (
+                <div className="relative flex h-32 w-32 flex-col items-center justify-center rounded-2xl border border-[#3B2A5F] bg-[#120C1E] p-3 sm:h-40 sm:w-40">
+                  <Gamepad2 className="h-10 w-10 text-[#C084FC]" aria-hidden="true" />
+                </div>
+              ) : (
+                <img
+                  src={clubLogo}
+                  alt={`Logo do ${clubName}`}
+                  referrerPolicy="no-referrer"
+                  onError={() => setLogoFailed(true)}
+                  className="relative h-36 w-36 rounded-2xl object-contain mix-blend-lighten sm:h-44 sm:w-44"
+                />
+              )}
+
+              <h1 className="headline-balance mt-3 font-display text-3xl font-bold leading-tight tracking-tight text-[#F4EEFF] sm:text-4xl">
+                {clubName}
+              </h1>
+            </div>
+
+            <section
+              aria-label="Áreas do clube"
+              className="mt-7 grid w-full grid-cols-2 gap-3 sm:mt-8 sm:gap-5"
+            >
+              <a
+                href="/votacao"
+                onClick={handleLinkClick('/votacao')}
+                className="group flex min-h-[132px] flex-col items-center justify-center rounded-2xl border border-[#2C1E48] bg-[#120C1E] px-4 py-5 text-center transition-colors duration-200 hover:border-[#A855F7] hover:bg-[#170F27] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] sm:min-h-[156px] sm:p-6"
+              >
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#A855F7]/15 text-[#C084FC] transition-colors group-hover:bg-[#A855F7]/25">
+                  <Vote className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <h2 className="mt-3 font-display text-xl font-semibold text-[#F4EEFF] sm:text-2xl">
+                  Votação
+                </h2>
+                <span className="mt-1 inline-flex items-center gap-1 font-mono text-xs tabular-nums text-[#A599BE] group-hover:text-[#FACC15]">
+                  {data.enquete.resultadosLiberados
+                    ? 'Ver resultado'
+                    : user
+                    ? `${data.enquete.totalVotos}/${data.enquete.totalParticipantes} votos`
+                    : `${data.enquete.jogos.length} jogos`}
+                  <ArrowRight
+                    className="h-3 w-3 transition-transform group-hover:translate-x-0.5"
+                    aria-hidden="true"
+                  />
+                </span>
+              </a>
+
+              <a
+                href="/mural"
+                onClick={handleLinkClick('/mural')}
+                className="group flex min-h-[132px] flex-col items-center justify-center rounded-2xl border border-[#2C1E48] bg-[#120C1E] px-4 py-5 text-center transition-colors duration-200 hover:border-[#A855F7] hover:bg-[#170F27] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] sm:min-h-[156px] sm:p-6"
+              >
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FACC15]/12 text-[#FACC15] transition-colors group-hover:bg-[#FACC15]/20">
+                  <BookOpen className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <h2 className="mt-3 font-display text-xl font-semibold text-[#F4EEFF] sm:text-2xl">
+                  Mural
+                </h2>
+                <span className="mt-1 inline-flex items-center gap-1 font-mono text-xs tabular-nums text-[#A599BE] group-hover:text-[#FACC15]">
+                  {data.mural.length} {data.mural.length === 1 ? 'post' : 'posts'}
+                  <ArrowRight
+                    className="h-3 w-3 transition-transform group-hover:translate-x-0.5"
+                    aria-hidden="true"
+                  />
+                </span>
+              </a>
+            </section>
+          </div>
+        ) : route === '/votacao' ? (
+          <div className="mx-auto max-w-4xl">
+            <a
+              href="/"
+              onClick={handleLinkClick('/')}
+              className="mb-6 inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded text-sm font-medium text-[#C8BBE4] transition-colors hover:text-[#F4EEFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC]"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              Voltar para o início
+            </a>
+
+            {loadError ? (
+              <div className="mb-4 flex flex-col items-center justify-between gap-3 rounded-2xl border border-[#3B2A5F] bg-[#120C1E] p-5 text-center sm:flex-row sm:text-left">
+                <p className="text-sm text-[#CFC2EA]">{loadError}</p>
+                <button
+                  type="button"
+                  onClick={() => void syncVotes(user)}
+                  className="inline-flex min-h-[38px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-[#A855F7] px-4 py-1.5 text-xs font-semibold text-[#090510] transition-colors hover:bg-[#B96FFF]"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Tentar novamente
+                </button>
+              </div>
+            ) : null}
+
+            <VotingBlock
+              enquete={data.enquete}
+              meuVoto={data.meuVoto}
+              activeTab={activeTab}
+              onTabChange={setActiveTab}
+              onSubmitVote={handleVote}
+              submitting={submitting || syncing}
+              nameInputRef={nameInputRef}
+              isAuthenticated={Boolean(user)}
+              authReady={authReady}
+              userDisplayName={user?.displayName ?? ''}
+              signingIn={signingIn}
+              authError={authError}
+              onSignIn={() => void handleSignIn()}
+              onSignOut={() => void handleSignOut()}
+            />
+          </div>
+        ) : (
+          <div className="mx-auto max-w-4xl">
+            <a
+              href="/"
+              onClick={handleLinkClick('/')}
+              className="mb-6 inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded text-sm font-medium text-[#C8BBE4] transition-colors hover:text-[#F4EEFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC]"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              Voltar para o início
+            </a>
+
+            <NoticeBoardBlock posts={data.mural} />
+          </div>
+        )}
+      </main>
+
+      <footer className="border-t border-[#24193B]">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 py-6 text-xs text-[#8F7EB3] sm:flex-row sm:px-6 lg:px-8">
+          <span>{clubName}</span>
+          <span>Um clube de leitura para gamers</span>
+        </div>
+      </footer>
+    </div>
+  );
+}

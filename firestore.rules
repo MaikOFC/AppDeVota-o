@@ -1,0 +1,147 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoundId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function revealThreshold() {
+      return 8;
+    }
+
+    function isRoundComplete(roundId) {
+      let roundPath = /databases/$(database)/documents/rounds/$(roundId);
+      return exists(roundPath) && get(roundPath).data.voteCount >= revealThreshold();
+    }
+
+    function isValidRoundData(data, roundId) {
+      return data.keys().hasAll(['roundId', 'voteCount', 'updatedAt'])
+        && data.keys().hasOnly(['roundId', 'voteCount', 'updatedAt'])
+        && data.roundId == roundId
+        && isValidRoundId(data.roundId)
+        && data.voteCount is int
+        && data.voteCount >= 1
+        && data.voteCount <= revealThreshold()
+        && data.updatedAt == request.time;
+    }
+
+    function isValidGameList(listData) {
+      return listData is list
+        && listData.size() >= 1
+        && listData.size() <= 2
+        && listData[0] is string
+        && listData[0].size() >= 1
+        && listData[0].size() <= 64
+        && listData[0].matches('^[a-zA-Z0-9_\\-]+$')
+        && (
+          listData.size() == 1
+          || (
+            listData[1] is string
+            && listData[1].size() >= 1
+            && listData[1].size() <= 64
+            && listData[1].matches('^[a-zA-Z0-9_\\-]+$')
+            && listData[1] != listData[0]
+          )
+        );
+    }
+
+    function isValidVoteData(data, roundId, userId) {
+      return data.keys().hasAll(['roundId', 'ownerUid', 'pessoa', 'jogosIds', 'createdAt'])
+        && data.keys().hasOnly(['roundId', 'ownerUid', 'pessoa', 'jogosIds', 'createdAt'])
+        && data.roundId == roundId
+        && isValidRoundId(data.roundId)
+        && data.ownerUid == userId
+        && data.ownerUid == request.auth.uid
+        && isValidId(data.ownerUid)
+        && data.pessoa is string
+        && data.pessoa.size() >= 2
+        && data.pessoa.size() <= 40
+        && isValidGameList(data.jogosIds)
+        && data.createdAt == request.time;
+    }
+
+    match /rounds/{roundId} {
+      allow get: if isVerifiedUser() && isValidRoundId(roundId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidRoundId(roundId)
+        && isValidRoundData(incoming(), roundId)
+        && incoming().voteCount == 1
+        && !exists(/databases/$(database)/documents/rounds/$(roundId)/votes/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/rounds/$(roundId)/votes/$(request.auth.uid));
+
+      allow update: if isVerifiedUser()
+        && isValidRoundId(roundId)
+        && isValidRoundData(incoming(), roundId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['voteCount', 'updatedAt'])
+        && incoming().roundId == existing().roundId
+        && existing().voteCount < revealThreshold()
+        && incoming().voteCount == existing().voteCount + 1
+        && !exists(/databases/$(database)/documents/rounds/$(roundId)/votes/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/rounds/$(roundId)/votes/$(request.auth.uid));
+
+      allow delete: if false;
+
+      match /votes/{userId} {
+        allow get: if isVerifiedUser()
+          && isValidRoundId(roundId)
+          && isValidId(userId)
+          && (
+            request.auth.uid == userId
+            || isRoundComplete(roundId)
+          );
+
+        allow list: if isVerifiedUser()
+          && isValidRoundId(roundId)
+          && resource.data.roundId == roundId
+          && isRoundComplete(roundId);
+
+        allow create: if isVerifiedUser()
+          && isValidRoundId(roundId)
+          && isValidId(userId)
+          && request.auth.uid == userId
+          && isValidVoteData(incoming(), roundId, userId)
+          && (
+            (
+              !exists(/databases/$(database)/documents/rounds/$(roundId))
+              && getAfter(/databases/$(database)/documents/rounds/$(roundId)).data.voteCount == 1
+            )
+            || (
+              exists(/databases/$(database)/documents/rounds/$(roundId))
+              && get(/databases/$(database)/documents/rounds/$(roundId)).data.voteCount < revealThreshold()
+              && getAfter(/databases/$(database)/documents/rounds/$(roundId)).data.voteCount
+                == get(/databases/$(database)/documents/rounds/$(roundId)).data.voteCount + 1
+            )
+          );
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

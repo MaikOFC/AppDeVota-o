@@ -1,0 +1,395 @@
+import type { User } from 'firebase/auth';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  runTransaction,
+  serverTimestamp,
+  where,
+} from 'firebase/firestore';
+import rawContent from '../../data/conteudo.json';
+import { db, handleFirestoreError, OperationType } from '../firebase';
+import type { ClubPayload, GameTally, NoticePost, UserVoteInfo } from '../types';
+
+interface RawGame {
+  id: string;
+  titulo: string;
+  genero: string;
+  plataformas: string;
+  duracao: string;
+  ano: number;
+  sinopse: string;
+  linkInfo?: string;
+  youtubeUrl?: string;
+}
+
+interface RawPost {
+  id: string;
+  tipo: string;
+  fixado?: boolean;
+  titulo: string;
+  data: string;
+  autor: string;
+  resumo: string;
+  conteudo: string[];
+  links?: Array<{ rotulo: string; url: string }>;
+}
+
+interface VoteDoc {
+  roundId: string;
+  ownerUid: string;
+  pessoa: string;
+  jogosIds: string[];
+}
+
+function sanitizeHttpUrl(rawUrl?: string): string | undefined {
+  if (!rawUrl || typeof rawUrl !== 'string') {
+    return undefined;
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  if (trimmed.startsWith('/assets/')) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function sanitizeYoutubeUrl(rawUrl?: string): string | undefined {
+  if (!rawUrl || typeof rawUrl !== 'string') {
+    return undefined;
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+
+  let videoId = '';
+  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) {
+    videoId = trimmed;
+  } else {
+    try {
+      const parsed = new URL(trimmed);
+      const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+      if (host === 'youtu.be') {
+        videoId = parsed.pathname.slice(1).split('/')[0] ?? '';
+      } else if (
+        host === 'youtube.com' ||
+        host === 'm.youtube.com' ||
+        host === 'youtube-nocookie.com'
+      ) {
+        if (parsed.pathname === '/watch') {
+          videoId = parsed.searchParams.get('v') ?? '';
+        } else {
+          const match = parsed.pathname.match(
+            /^\/(?:embed|shorts|live)\/([a-zA-Z0-9_-]{11})(?:\/|$)/
+          );
+          if (match) {
+            videoId = match[1];
+          }
+        }
+      }
+    } catch {
+      return undefined;
+    }
+  }
+
+  if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+    return undefined;
+  }
+  return `https://www.youtube-nocookie.com/embed/${videoId}?rel=0`;
+}
+
+const staticGames = (rawContent.enquete.jogos as RawGame[]).map((game) => ({
+  id: game.id,
+  titulo: game.titulo,
+  genero: game.genero,
+  plataformas: game.plataformas,
+  duracao: game.duracao,
+  ano: game.ano,
+  sinopse: game.sinopse,
+  linkInfo: sanitizeHttpUrl(game.linkInfo),
+  youtubeUrl: sanitizeYoutubeUrl(game.youtubeUrl),
+}));
+
+const staticMural: NoticePost[] = [...(rawContent.mural as RawPost[])]
+  .sort((a, b) => Number(Boolean(b.fixado)) - Number(Boolean(a.fixado)))
+  .map((post) => ({
+    id: post.id,
+    tipo: post.tipo,
+    fixado: Boolean(post.fixado),
+    titulo: post.titulo,
+    data: post.data,
+    autor: post.autor,
+    resumo: post.resumo,
+    conteudo: Array.isArray(post.conteudo) ? post.conteudo : [],
+    links: (Array.isArray(post.links) ? post.links : [])
+      .map((link) => {
+        const safeUrl = sanitizeHttpUrl(link.url);
+        if (!safeUrl || typeof link.rotulo !== 'string' || !link.rotulo.trim()) {
+          return null;
+        }
+        return { rotulo: link.rotulo.trim(), url: safeUrl };
+      })
+      .filter((item): item is { rotulo: string; url: string } => item !== null),
+  }));
+
+const gameTitleMap = new Map(staticGames.map((game) => [game.id, game.titulo]));
+
+export function getRoundConfig() {
+  const rawParticipants = rawContent.enquete.regras.totalParticipantes;
+  const rawMaxChoices = rawContent.enquete.regras.maxJogosPorVoto;
+  const totalParticipantes =
+    typeof rawParticipants === 'number' && Number.isFinite(rawParticipants) && rawParticipants > 0
+      ? Math.floor(rawParticipants)
+      : 8;
+  const maxJogosPorVoto =
+    typeof rawMaxChoices === 'number' && Number.isFinite(rawMaxChoices) && rawMaxChoices >= 1
+      ? Math.min(Math.floor(rawMaxChoices), staticGames.length)
+      : 2;
+
+  return {
+    id: rawContent.enquete.id,
+    totalParticipantes,
+    maxJogosPorVoto,
+    ativa: Boolean(rawContent.enquete.ativa),
+    mostrarNomesNosResultados: Boolean(rawContent.enquete.regras.mostrarNomesNosResultados),
+  };
+}
+
+export function getBasePayload(): ClubPayload {
+  const config = getRoundConfig();
+  return {
+    clube: {
+      nome: rawContent.clube.nome,
+      lema: rawContent.clube.lema,
+      descricao: rawContent.clube.descricao,
+      logoUrl: sanitizeHttpUrl(rawContent.clube.logoUrl) ?? '/assets/aistudio/image_0de4687e.png',
+    },
+    enquete: {
+      id: config.id,
+      titulo: rawContent.enquete.titulo,
+      subtitulo: rawContent.enquete.subtitulo,
+      encerramento: rawContent.enquete.encerramento,
+      ativa: config.ativa,
+      regras: {
+        totalParticipantes: config.totalParticipantes,
+        maxJogosPorVoto: config.maxJogosPorVoto,
+        bloquearMesmoNavegador: true,
+        mostrarNomesNosResultados: config.mostrarNomesNosResultados,
+      },
+      totalVotos: 0,
+      totalParticipantes: config.totalParticipantes,
+      resultadosLiberados: false,
+      jogos: staticGames.map((game) => ({
+        ...game,
+        votos: 0,
+        percentual: 0,
+        emLideranca: false,
+        votantes: [],
+      })),
+    },
+    mural: staticMural,
+    meuVoto: null,
+  };
+}
+
+export async function loadClubPayloadFromFirestore(user: User): Promise<ClubPayload> {
+  const base = getBasePayload();
+  const config = getRoundConfig();
+  const roundPath = `rounds/${config.id}`;
+  const ownVotePath = `rounds/${config.id}/votes/${user.uid}`;
+
+  let voteCount = 0;
+  try {
+    const roundSnap = await getDoc(doc(db, 'rounds', config.id));
+    if (roundSnap.exists()) {
+      const rawCount = roundSnap.data().voteCount;
+      voteCount = typeof rawCount === 'number' && Number.isFinite(rawCount) ? rawCount : 0;
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, roundPath);
+  }
+
+  let meuVoto: UserVoteInfo | null = null;
+  try {
+    const ownVoteSnap = await getDoc(doc(db, 'rounds', config.id, 'votes', user.uid));
+    if (ownVoteSnap.exists()) {
+      const voteData = ownVoteSnap.data() as Partial<VoteDoc>;
+      const ids = Array.isArray(voteData.jogosIds)
+        ? voteData.jogosIds.filter((id): id is string => typeof id === 'string')
+        : [];
+      meuVoto = {
+        pessoa: typeof voteData.pessoa === 'string' ? voteData.pessoa : user.displayName ?? 'Você',
+        jogosIds: ids,
+        jogosTitulos: ids.map((id) => gameTitleMap.get(id) ?? id),
+        criadoEm: '',
+      };
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, ownVotePath);
+  }
+
+  const resultadosLiberados = voteCount >= config.totalParticipantes;
+  let jogos: GameTally[] = base.enquete.jogos;
+
+  if (resultadosLiberados) {
+    const votesCollectionPath = `rounds/${config.id}/votes`;
+    try {
+      const votesQuery = query(
+        collection(db, 'rounds', config.id, 'votes'),
+        where('roundId', '==', config.id),
+        limit(20)
+      );
+      const snapshot = await getDocs(votesQuery);
+      const counts = new Map<string, number>();
+      const votersByGame = new Map<string, string[]>();
+
+      for (const game of staticGames) {
+        counts.set(game.id, 0);
+        votersByGame.set(game.id, []);
+      }
+
+      snapshot.forEach((docSnap) => {
+        const voteData = docSnap.data() as Partial<VoteDoc>;
+        const voterName = typeof voteData.pessoa === 'string' ? voteData.pessoa : 'Membro';
+        const ids = Array.isArray(voteData.jogosIds)
+          ? Array.from(
+              new Set(voteData.jogosIds.filter((id): id is string => typeof id === 'string'))
+            )
+          : [];
+        for (const gameId of ids) {
+          if (counts.has(gameId)) {
+            counts.set(gameId, (counts.get(gameId) ?? 0) + 1);
+            votersByGame.get(gameId)?.push(voterName);
+          }
+        }
+      });
+
+      const effectiveTotal = Math.max(voteCount, snapshot.size);
+      const maxVotes = Math.max(0, ...Array.from(counts.values()));
+
+      jogos = staticGames.map((game) => {
+        const votos = counts.get(game.id) ?? 0;
+        const percentual = effectiveTotal > 0 ? Math.round((votos / effectiveTotal) * 100) : 0;
+        return {
+          ...game,
+          votos,
+          percentual,
+          emLideranca: maxVotes > 0 && votos === maxVotes,
+          votantes: config.mostrarNomesNosResultados ? (votersByGame.get(game.id) ?? []) : [],
+        };
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, votesCollectionPath);
+    }
+  }
+
+  return {
+    ...base,
+    enquete: {
+      ...base.enquete,
+      totalVotos: voteCount,
+      resultadosLiberados,
+      jogos,
+    },
+    meuVoto,
+  };
+}
+
+export class VoteValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'VoteValidationError';
+  }
+}
+
+export async function submitVoteToFirestore(
+  user: User,
+  nome: string,
+  jogosIds: string[]
+): Promise<ClubPayload> {
+  const config = getRoundConfig();
+  if (!config.ativa) {
+    throw new VoteValidationError('A votação desta rodada já foi encerrada.');
+  }
+
+  const trimmedName = nome.trim().replace(/\s+/g, ' ');
+  if (trimmedName.length < 2 || trimmedName.length > 40) {
+    throw new VoteValidationError('Informe seu nome com entre 2 e 40 caracteres.');
+  }
+
+  const validIds = new Set(staticGames.map((game) => game.id));
+  const uniqueIds = Array.from(
+    new Set(jogosIds.map((id) => id.trim()).filter((id) => validIds.has(id)))
+  );
+
+  if (uniqueIds.length === 0) {
+    throw new VoteValidationError('Selecione pelo menos 1 jogo antes de confirmar.');
+  }
+  if (uniqueIds.length > config.maxJogosPorVoto) {
+    throw new VoteValidationError(
+      `Você pode escolher no máximo ${config.maxJogosPorVoto} jogos.`
+    );
+  }
+
+  const roundRef = doc(db, 'rounds', config.id);
+  const voteRef = doc(db, 'rounds', config.id, 'votes', user.uid);
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const [roundSnap, voteSnap] = await Promise.all([tx.get(roundRef), tx.get(voteRef)]);
+
+      if (voteSnap.exists()) {
+        throw new VoteValidationError('Você já registrou seu voto nesta rodada.');
+      }
+
+      const currentCount = roundSnap.exists() ? Number(roundSnap.data().voteCount ?? 0) : 0;
+      if (currentCount >= config.totalParticipantes) {
+        throw new VoteValidationError(
+          `Todos os ${config.totalParticipantes} votos desta rodada já foram registrados.`
+        );
+      }
+
+      tx.set(voteRef, {
+        roundId: config.id,
+        ownerUid: user.uid,
+        pessoa: trimmedName,
+        jogosIds: uniqueIds,
+        createdAt: serverTimestamp(),
+      });
+
+      if (!roundSnap.exists()) {
+        tx.set(roundRef, {
+          roundId: config.id,
+          voteCount: 1,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        tx.update(roundRef, {
+          voteCount: currentCount + 1,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    });
+  } catch (error) {
+    if (error instanceof VoteValidationError) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, `rounds/${config.id}/votes/${user.uid}`);
+  }
+
+  return loadClubPayloadFromFirestore(user);
+}
