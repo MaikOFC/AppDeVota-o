@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import { Check, ChevronDown, Crown, ExternalLink, Lock, LogIn, Vote } from 'lucide-react';
 import type { ClubPayload } from '../types';
 import { isSafeHttpUrl } from '../utils/voterToken';
+import { CleanYoutubePlayer } from './CleanYoutubePlayer';
 
 interface VotingBlockProps {
   enquete: ClubPayload['enquete'];
@@ -380,75 +381,67 @@ export function VotingBlock({
                     </div>
 
                     {isExpanded && (
-                      <div className="pb-4 pl-12 pr-2 pt-1">
-                        <p className="text-xs text-[#A599BE]">
-                          {game.genero}
-                          <span aria-hidden="true" className="mx-1.5 text-[#6B5A8E]">
-                            ·
-                          </span>
-                          {game.ano}
-                          <span aria-hidden="true" className="mx-1.5 text-[#6B5A8E]">
-                            ·
-                          </span>
-                          {game.duracao}
-                          <span aria-hidden="true" className="mx-1.5 text-[#6B5A8E]">
-                            ·
-                          </span>
-                          {game.plataformas}
-                        </p>
-
-                        <p className="mt-2 max-w-[60ch] text-sm leading-relaxed text-[#E5DBFA]">
-                          {game.sinopse}
-                        </p>
-
+                      <div className="pb-5 pt-1">
                         {safeYoutubeUrl && (
-                          <div className="mt-4 overflow-hidden rounded-xl border border-[#2C1E48] bg-[#090510]">
-                            <div className="aspect-video w-full">
-                              <iframe
-                                src={safeYoutubeUrl}
-                                title={`Preview de ${game.titulo}`}
-                                className="h-full w-full"
-                                loading="lazy"
-                                referrerPolicy="strict-origin-when-cross-origin"
-                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                                allowFullScreen
-                              />
-                            </div>
+                          <div className="mb-4">
+                            <CleanYoutubePlayer embedUrl={safeYoutubeUrl} title={game.titulo} />
                           </div>
                         )}
 
-                        <div className="mt-4 flex flex-wrap items-center gap-3">
-                          {canVote && (
-                            <button
-                              type="button"
-                              onClick={() => toggleGameSelection(game.id)}
-                              className={`min-h-[38px] whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] ${
-                                isSelected
-                                  ? 'bg-[#2DD4BF] text-[#090510]'
-                                  : isLimitReached
-                                  ? 'border border-[#3B2A5F] bg-[#140D22] text-[#A599BE]'
-                                  : 'bg-[#A855F7] text-[#090510] hover:bg-[#B96FFF]'
-                              }`}
-                            >
-                              {isSelected
-                                ? 'Selecionado (desmarcar)'
-                                : isLimitReached
-                                ? `Limite de ${maxChoices} jogos`
-                                : 'Escolher este jogo'}
-                            </button>
-                          )}
+                        <div className="px-2 sm:px-3">
+                          <p className="text-xs text-[#A599BE]">
+                            {game.genero}
+                            <span aria-hidden="true" className="mx-1.5 text-[#6B5A8E]">
+                              ·
+                            </span>
+                            {game.ano}
+                            <span aria-hidden="true" className="mx-1.5 text-[#6B5A8E]">
+                              ·
+                            </span>
+                            {game.duracao}
+                            <span aria-hidden="true" className="mx-1.5 text-[#6B5A8E]">
+                              ·
+                            </span>
+                            {game.plataformas}
+                          </p>
 
-                          {safeInfoUrl && (
-                            <a
-                              href={safeInfoUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex min-h-[38px] items-center gap-1.5 rounded text-xs font-medium text-[#C084FC] underline decoration-[#A855F7]/40 underline-offset-4 transition-colors hover:text-[#FACC15] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC]"
-                            >
-                              Página oficial
-                              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                            </a>
-                          )}
+                          <p className="mt-2 max-w-[65ch] text-sm leading-relaxed text-[#E5DBFA]">
+                            {game.sinopse}
+                          </p>
+
+                          <div className="mt-4 flex flex-wrap items-center gap-3">
+                            {canVote && (
+                              <button
+                                type="button"
+                                onClick={() => toggleGameSelection(game.id)}
+                                className={`min-h-[38px] whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] ${
+                                  isSelected
+                                    ? 'bg-[#2DD4BF] text-[#090510]'
+                                    : isLimitReached
+                                    ? 'border border-[#3B2A5F] bg-[#140D22] text-[#A599BE]'
+                                    : 'bg-[#A855F7] text-[#090510] hover:bg-[#B96FFF]'
+                                }`}
+                              >
+                                {isSelected
+                                  ? 'Selecionado (desmarcar)'
+                                  : isLimitReached
+                                  ? `Limite de ${maxChoices} jogos`
+                                  : 'Escolher este jogo'}
+                              </button>
+                            )}
+
+                            {safeInfoUrl && (
+                              <a
+                                href={safeInfoUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded text-xs font-medium text-[#C084FC] underline decoration-[#A855F7]/40 underline-offset-4 transition-colors hover:text-[#FACC15] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC]"
+                              >
+                                Página oficial
+                                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                              </a>
+                            )}
+                          </div>
                         </div>
                       </div>
                     )}
