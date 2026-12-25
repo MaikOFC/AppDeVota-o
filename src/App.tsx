@@ -7,9 +7,11 @@ import { VotingBlock } from './components/VotingBlock';
 import { auth, googleProvider } from './firebase';
 import {
   getBasePayload,
+  isClubOwnerUser,
   loadClubPayloadFromFirestore,
   loadPublicRoundSummary,
   submitVoteToFirestore,
+  syncMissingVotersAsOwner,
   VoteValidationError,
 } from './services/clubService';
 import type { ClubPayload } from './types';
@@ -59,6 +61,8 @@ export default function App() {
 
   const [data, setData] = useState<ClubPayload>(() => getBasePayload());
   const [voteCountLoaded, setVoteCountLoaded] = useState<boolean>(false);
+  const [syncingVoters, setSyncingVoters] = useState<boolean>(false);
+  const [syncVotersMessage, setSyncVotersMessage] = useState<string>('');
   const [syncing, setSyncing] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -428,6 +432,45 @@ export default function App() {
       await signOut(auth);
     } catch {
       // ignore sign-out errors
+    }
+  }
+
+  async function handleSyncMissingVoters() {
+    if (!user || syncingVoters) {
+      return;
+    }
+    playButtonClickSound();
+    setSyncingVoters(true);
+    setSyncVotersMessage('');
+    try {
+      const result = await syncMissingVotersAsOwner(user, true);
+      setData((prev) => ({
+        ...prev,
+        enquete: {
+          ...prev.enquete,
+          votantesNomes: result.names,
+        },
+      }));
+      if (result.failedCount > 0) {
+        const shortErr = result.lastError.replace(/[^\w\s.,:;()-]/g, '').trim().slice(0, 70);
+        setSyncVotersMessage(
+          `Sincronizados: ${result.syncedCount}, falharam: ${result.failedCount}${
+            shortErr ? ` (${shortErr})` : ''
+          }.`
+        );
+      } else if (result.syncedCount > 0) {
+        setSyncVotersMessage(`${result.syncedCount} nome(s) sincronizado(s)!`);
+      } else if (result.names.length >= totalVotes) {
+        setSyncVotersMessage('Todos os nomes já estão na lista.');
+      } else {
+        setSyncVotersMessage(`Nenhum voto extra encontrado (lidos: ${result.totalRead}).`);
+      }
+    } catch (error) {
+      const raw = error instanceof Error ? error.message : String(error);
+      const short = raw.replace(/[^\w\s.,:;()-]/g, '').trim().slice(0, 90);
+      setSyncVotersMessage(`Erro ao sincronizar: ${short || 'verifique sua conexão'}`);
+    } finally {
+      setSyncingVoters(false);
     }
   }
 
@@ -872,6 +915,30 @@ export default function App() {
                         } aqui ao entrar no site.`}
                   </p>
                 )}
+
+                {voteCountLoaded &&
+                  isClubOwnerUser(user) &&
+                  (totalVotes > data.enquete.votantesNomes.length || syncVotersMessage) && (
+                    <div className="mt-3 flex flex-col gap-2">
+                      {totalVotes > data.enquete.votantesNomes.length && (
+                        <button
+                          type="button"
+                          disabled={syncingVoters}
+                          onClick={() => void handleSyncMissingVoters()}
+                          className="inline-flex min-h-[36px] w-fit items-center gap-2 rounded-lg border border-[#3B2A5F] bg-[#181126] px-3 py-1.5 text-xs font-medium text-[#E5DBFA] transition-colors hover:border-[#A855F7] hover:text-[#F4EEFF] disabled:opacity-60"
+                        >
+                          <RefreshCw
+                            className={`h-3.5 w-3.5 ${syncingVoters ? 'animate-spin' : ''}`}
+                            aria-hidden="true"
+                          />
+                          {syncingVoters ? 'Sincronizando...' : 'Sincronizar nomes agora'}
+                        </button>
+                      )}
+                      {syncVotersMessage && (
+                        <p className="text-[11px] text-[#C084FC]">{syncVotersMessage}</p>
+                      )}
+                    </div>
+                  )}
 
                 {voteCountLoaded && remainingVotes > 0 && (
                   <p className="mt-2.5 text-[11px] text-[#7E6FA0]">

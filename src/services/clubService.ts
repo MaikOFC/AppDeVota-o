@@ -54,6 +54,18 @@ interface VoterDoc {
 
 const CLUB_OWNER_EMAIL = 'miqueias2300nik@gmail.com';
 
+export function isClubOwnerUser(user: User | null): boolean {
+  if (!user) {
+    return false;
+  }
+  if (user.email?.toLowerCase() === CLUB_OWNER_EMAIL) {
+    return true;
+  }
+  return user.providerData.some(
+    (provider) => provider.email?.toLowerCase() === CLUB_OWNER_EMAIL
+  );
+}
+
 function sanitizeHttpUrl(rawUrl?: string): string | undefined {
   if (!rawUrl || typeof rawUrl !== 'string') {
     return undefined;
@@ -396,40 +408,14 @@ export async function loadClubPayloadFromFirestore(user: User): Promise<ClubPayl
 
   // If the club owner opens the site while earlier votes are missing from `voters`,
   // mirror ONLY their display names into the public `voters` subcollection (never jogosIds).
-  if (
-    user.email?.toLowerCase() === CLUB_OWNER_EMAIL &&
-    voterUids.size < voteCount
-  ) {
+  if (isClubOwnerUser(user) && voterUids.size < voteCount) {
     try {
-      const votesQuery = query(
-        collection(db, 'rounds', config.id, 'votes'),
-        where('roundId', '==', config.id),
-        limit(20)
-      );
-      const votesSnap = await getDocs(votesQuery);
-      const syncedNames: string[] = [];
-      for (const voteDoc of votesSnap.docs) {
-        if (voterUids.has(voteDoc.id)) {
-          continue;
-        }
-        const voteData = voteDoc.data() as Partial<VoteDoc>;
-        const name = typeof voteData.pessoa === 'string' ? voteData.pessoa.trim() : '';
-        if (name.length >= 2 && name.length <= 40) {
-          await setDoc(doc(db, 'rounds', config.id, 'voters', voteDoc.id), {
-            roundId: config.id,
-            ownerUid: voteDoc.id,
-            pessoa: name,
-            createdAt: serverTimestamp(),
-          });
-          voterUids.add(voteDoc.id);
-          syncedNames.push(name);
-        }
-      }
-      if (syncedNames.length > 0) {
-        votantesNomes = sortNames([...votantesNomes, ...syncedNames]);
+      const synced = await syncMissingVotersAsOwner(user, false);
+      if (synced.names.length > 0) {
+        votantesNomes = synced.names;
       }
     } catch {
-      // ignore if unauthorized or network error
+      // handled cleanly via manual sync button diagnostic
     }
   }
 
@@ -443,6 +429,73 @@ export async function loadClubPayloadFromFirestore(user: User): Promise<ClubPayl
       jogos,
     },
     meuVoto,
+  };
+}
+
+export async function syncMissingVotersAsOwner(
+  user: User,
+  forceRefresh = true
+): Promise<{
+  names: string[];
+  syncedCount: number;
+  failedCount: number;
+  totalRead: number;
+  lastError: string;
+}> {
+  if (!isClubOwnerUser(user)) {
+    throw new Error('Apenas a conta administradora pode sincronizar nomes anteriores.');
+  }
+  const config = getRoundConfig();
+  if (forceRefresh) {
+    await user.getIdToken(true);
+  }
+  const existingVoters = await loadRoundVoters(config.id).catch(() => ({
+    names: [] as string[],
+    uids: new Set<string>(),
+  }));
+  const votesQuery = query(
+    collection(db, 'rounds', config.id, 'votes'),
+    where('roundId', '==', config.id),
+    limit(20)
+  );
+  const votesSnap = await getDocs(votesQuery);
+  const names = [...existingVoters.names];
+  const knownUids = new Set(existingVoters.uids);
+  let syncedCount = 0;
+  let failedCount = 0;
+  let lastError = '';
+
+  for (const voteDoc of votesSnap.docs) {
+    if (knownUids.has(voteDoc.id)) {
+      continue;
+    }
+    const voteData = voteDoc.data() as Partial<VoteDoc>;
+    const rawName = typeof voteData.pessoa === 'string' ? voteData.pessoa : '';
+    const trimmed = rawName.trim();
+    if (rawName.length >= 2 && rawName.length <= 40 && trimmed.length >= 1) {
+      try {
+        await setDoc(doc(db, 'rounds', config.id, 'voters', voteDoc.id), {
+          roundId: config.id,
+          ownerUid: voteDoc.id,
+          pessoa: rawName,
+          createdAt: serverTimestamp(),
+        });
+        knownUids.add(voteDoc.id);
+        names.push(trimmed);
+        syncedCount += 1;
+      } catch (error) {
+        failedCount += 1;
+        lastError = error instanceof Error ? error.message : String(error);
+      }
+    }
+  }
+
+  return {
+    names: sortNames(names),
+    syncedCount,
+    failedCount,
+    totalRead: votesSnap.size,
+    lastError,
   };
 }
 
