@@ -454,15 +454,22 @@ export default function App() {
       const rawMessage = error instanceof Error ? error.message : '';
       let parsedError = rawMessage;
       let emailVerified: boolean | null | undefined;
+      let isGoogleProvider = false;
       try {
         const info = JSON.parse(rawMessage) as {
           error?: string;
-          authInfo?: { emailVerified?: boolean | null };
+          authInfo?: {
+            emailVerified?: boolean | null;
+            providerInfo?: Array<{ providerId?: string | null }>;
+          };
         };
         if (typeof info.error === 'string') {
           parsedError = info.error;
         }
         emailVerified = info.authInfo?.emailVerified;
+        isGoogleProvider = Boolean(
+          info.authInfo?.providerInfo?.some((p) => p.providerId === 'google.com')
+        );
       } catch {
         // non-JSON error message
       }
@@ -474,7 +481,7 @@ export default function App() {
           erro: 'Limite diário gratuito do banco atingido. Tente novamente amanhã.',
         };
       }
-      if (emailVerified === false) {
+      if (emailVerified === false && !isGoogleProvider) {
         return {
           ok: false,
           erro: 'Sua conta Google precisa estar com o e-mail verificado para votar.',
