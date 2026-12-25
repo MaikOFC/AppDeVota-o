@@ -9,10 +9,10 @@
     "id": "rodada-01",
     "titulo": "Próximo jogo da rodada",
     "subtitulo": "Escolha o título que vamos jogar e discutir juntos no próximo encontro.",
-    "encerramento": "1º de janeiro de 2027",
+    "encerramento": "29 de dezembro de 2026 ou quando as 11 pessoas votarem",
     "ativa": true,
     "regras": {
-      "totalParticipantes": 10,
+      "totalParticipantes": 11,
       "maxJogosPorVoto": 2,
       "bloquearMesmoNavegador": true,
       "mostrarNomesNosResultados": true

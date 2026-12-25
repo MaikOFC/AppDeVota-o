@@ -3,10 +3,10 @@
 ## 1. Data Invariants
 
 1. **Uma pessoa, um voto por rodada**: Cada voto vive em `/rounds/{roundId}/votes/{userId}` onde `userId == request.auth.uid`. Não há permissão de `update` nem `delete` para clientes.
-2. **Contagem atômica e limite de 10 participantes**: A criação de um voto exige atualizar/criar `/rounds/{roundId}` na mesma transação/batch (`getAfter`), incrementando `voteCount` em exatamente `+1`, com limite máximo `10`.
+2. **Contagem atômica e limite de 11 participantes**: A criação de um voto exige atualizar/criar `/rounds/{roundId}` na mesma transação/batch (`getAfter`), incrementando `voteCount` em exatamente `+1`, com limite máximo `11`.
 3. **Votação secreta até todos votarem**:
-   - `get` em `/rounds/{roundId}/votes/{userId}` é permitido apenas ao próprio dono (`request.auth.uid == userId`) **ou** quando `voteCount >= 10`.
-   - `list` em `/rounds/{roundId}/votes` é permitido apenas quando `voteCount >= 10`.
+   - `get` em `/rounds/{roundId}/votes/{userId}` é permitido apenas ao próprio dono (`request.auth.uid == userId`) **ou** quando `voteCount >= 11`.
+   - `list` em `/rounds/{roundId}/votes` é permitido apenas quando `voteCount >= 11`.
 4. **Integridade de esquema e limites**:
    - `roundId` e `userId` validados por regex `^[a-zA-Z0-9_\-]+$` e tamanho máximo.
    - `pessoa` com tamanho entre `2` e `40`.
@@ -29,4 +29,4 @@
 9. Usuário enviando `pessoa: "A"` (menor que 2 caracteres) ou string com 100+ caracteres.
 10. Usuário enviando timestamp falso no campo `createdAt` diferente de `request.time`.
 11. Usuário tentando votar sem atualizar `/rounds/rodada-01.voteCount` atomicamente no mesmo batch.
-12. Usuário `userA` tentando listar `/rounds/rodada-01/votes` ou ler o voto de `userB` enquanto `voteCount < 10`.
+12. Usuário `userA` tentando listar `/rounds/rodada-01/votes` ou ler o voto de `userB` enquanto `voteCount < 11`.

@@ -37,7 +37,7 @@ service cloud.firestore {
     }
 
     function revealThreshold() {
-      return 10;
+      return 11;
     }
 
     function isRoundComplete(roundId) {
