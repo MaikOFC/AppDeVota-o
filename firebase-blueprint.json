@@ -69,7 +69,7 @@
     },
     "/rounds/{roundId}/votes/{userId}": {
       "schema": { "$ref": "#/entities/Vote" },
-      "description": "Voto único por usuário autenticado. Leitura de votos de terceiros só é liberada quando voteCount >= 8."
+      "description": "Voto único por usuário autenticado. Leitura de votos de terceiros só é liberada quando voteCount >= 10."
     }
   }
 }

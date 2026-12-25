@@ -121,8 +121,9 @@ export default function App() {
   }, [clearTransitionTimers]);
 
   useEffect(() => {
-    if (!musicEnabled) {
+    if (route !== '/' || !musicEnabled) {
       stopHomeMusic(320);
+      setTrackMenuOpen(false);
       return;
     }
 
@@ -184,7 +185,7 @@ export default function App() {
       unsubscribe();
       detachListeners();
     };
-  }, [musicEnabled]);
+  }, [musicEnabled, route]);
 
   useEffect(() => {
     if (!welcomeOpen) {
@@ -463,22 +464,6 @@ export default function App() {
     };
   }
 
-  function handlePrimaryAction() {
-    playConfirmSound();
-    if (data.enquete.resultadosLiberados) {
-      setActiveTab('resultado');
-      navigate('/votacao');
-      return;
-    }
-    setActiveTab('votar');
-    navigate('/votacao');
-    if (user && !data.meuVoto) {
-      window.setTimeout(() => {
-        nameInputRef.current?.focus({ preventScroll: true });
-      }, 100);
-    }
-  }
-
   const clubName = data.clube.nome;
   const clubLogo = data.clube.logoUrl;
 
@@ -531,11 +516,12 @@ export default function App() {
           </nav>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <div
-              ref={musicMenuRef}
-              data-music-toggle="true"
-              className="relative flex items-center gap-1.5"
-            >
+            {route === '/' ? (
+              <div
+                ref={musicMenuRef}
+                data-music-toggle="true"
+                className="relative flex items-center gap-1.5"
+              >
               <button
                 type="button"
                 onClick={() => {
@@ -621,19 +607,10 @@ export default function App() {
                   })}
                 </div>
               )}
-            </div>
-
-            <button
-              type="button"
-              onClick={handlePrimaryAction}
-              className="min-h-[36px] whitespace-nowrap shrink-0 rounded-xl bg-[#A855F7] px-3 py-1.5 text-xs font-semibold text-[#090510] transition-colors hover:bg-[#B96FFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] sm:min-h-[40px] sm:px-4 sm:py-2 sm:text-sm"
-            >
-              {data.enquete.resultadosLiberados
-                ? 'Ver resultado'
-                : data.meuVoto
-                ? 'Meu voto'
-                : 'Votar agora'}
-            </button>
+              </div>
+            ) : (
+              <div className="hidden w-[78px] shrink-0 sm:block" aria-hidden="true" />
+            )}
           </div>
         </div>
       </header>
@@ -783,7 +760,7 @@ export default function App() {
         </div>
       </footer>
 
-      {welcomeOpen && (
+      {welcomeOpen && route === '/' && (
         <div
           role="dialog"
           aria-modal="true"

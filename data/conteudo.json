@@ -12,7 +12,7 @@
     "encerramento": "1º de janeiro de 2027",
     "ativa": true,
     "regras": {
-      "totalParticipantes": 8,
+      "totalParticipantes": 10,
       "maxJogosPorVoto": 2,
       "bloquearMesmoNavegador": true,
       "mostrarNomesNosResultados": true
@@ -67,6 +67,16 @@
         "ano": 2019,
         "sinopse": "Jesse Faden entra em uma agência secreta mutável tomada por uma força sobrenatural e desbloqueia poderes telecinéticos.",
         "youtubeUrl": "https://www.youtube.com/watch?v=PT5yMfC9LQM"
+      },
+      {
+        "id": "detroit-become-human",
+        "titulo": "Detroit: Become Human",
+        "genero": "Drama interativo",
+        "plataformas": "PC · PS4",
+        "duracao": "~12h",
+        "ano": 2018,
+        "sinopse": "Em uma Detroit futurista de 2038, controle três androides em histórias interligadas onde cada escolha define o destino deles e da humanidade.",
+        "youtubeUrl": "https://www.youtube.com/watch?v=8KCDR8cMer8"
       },
       {
         "id": "dying-light",

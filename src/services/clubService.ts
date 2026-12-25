@@ -154,7 +154,7 @@ export function getRoundConfig() {
   const totalParticipantes =
     typeof rawParticipants === 'number' && Number.isFinite(rawParticipants) && rawParticipants > 0
       ? Math.floor(rawParticipants)
-      : 8;
+      : 10;
   const maxJogosPorVoto =
     typeof rawMaxChoices === 'number' && Number.isFinite(rawMaxChoices) && rawMaxChoices >= 1
       ? Math.min(Math.floor(rawMaxChoices), staticGames.length)
