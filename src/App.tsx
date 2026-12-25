@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { ArrowLeft, ArrowRight, BookOpen, Check, Gamepad2, Music, RefreshCw, Volume2, VolumeX, Vote } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Check, Gamepad2, Music, RefreshCw, Users, Volume2, VolumeX, Vote } from 'lucide-react';
 import { NoticeBoardBlock } from './components/NoticeBoardBlock';
 import { RetroTransition, type TransitionPhase } from './components/RetroTransition';
 import { VotingBlock } from './components/VotingBlock';
@@ -8,6 +8,7 @@ import { auth, googleProvider } from './firebase';
 import {
   getBasePayload,
   loadClubPayloadFromFirestore,
+  loadRoundVoteCount,
   submitVoteToFirestore,
   VoteValidationError,
 } from './services/clubService';
@@ -57,6 +58,7 @@ export default function App() {
   const [authError, setAuthError] = useState<string>('');
 
   const [data, setData] = useState<ClubPayload>(() => getBasePayload());
+  const [voteCountLoaded, setVoteCountLoaded] = useState<boolean>(false);
   const [syncing, setSyncing] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -348,9 +350,24 @@ export default function App() {
 
   const syncVotes = useCallback(async (currentUser: User | null) => {
     if (!currentUser) {
-      setData(getBasePayload());
+      const base = getBasePayload();
+      setData(base);
       setLoadError('');
       setActiveTab('votar');
+      try {
+        const publicCount = await loadRoundVoteCount();
+        setData((prev) => ({
+          ...prev,
+          enquete: {
+            ...prev.enquete,
+            totalVotos: publicCount,
+            resultadosLiberados: publicCount >= prev.enquete.totalParticipantes,
+          },
+        }));
+        setVoteCountLoaded(true);
+      } catch {
+        setVoteCountLoaded(false);
+      }
       return;
     }
 
@@ -359,6 +376,7 @@ export default function App() {
     try {
       const payload = await loadClubPayloadFromFirestore(currentUser);
       setData(payload);
+      setVoteCountLoaded(true);
       if (payload.enquete.resultadosLiberados) {
         setActiveTab('resultado');
       }
@@ -423,6 +441,7 @@ export default function App() {
     try {
       const updated = await submitVoteToFirestore(user, nome, jogosIds);
       setData(updated);
+      setVoteCountLoaded(true);
       if (updated.enquete.resultadosLiberados) {
         setActiveTab('resultado');
       }
@@ -431,16 +450,67 @@ export default function App() {
       if (error instanceof VoteValidationError) {
         return { ok: false, erro: error.message };
       }
-      const message = error instanceof Error ? error.message : '';
-      if (message.includes('Quota exceeded')) {
+
+      const rawMessage = error instanceof Error ? error.message : '';
+      let parsedError = rawMessage;
+      let emailVerified: boolean | null | undefined;
+      try {
+        const info = JSON.parse(rawMessage) as {
+          error?: string;
+          authInfo?: { emailVerified?: boolean | null };
+        };
+        if (typeof info.error === 'string') {
+          parsedError = info.error;
+        }
+        emailVerified = info.authInfo?.emailVerified;
+      } catch {
+        // non-JSON error message
+      }
+
+      const lower = parsedError.toLowerCase();
+      if (lower.includes('quota exceeded')) {
         return {
           ok: false,
           erro: 'Limite diário gratuito do banco atingido. Tente novamente amanhã.',
         };
       }
+      if (emailVerified === false) {
+        return {
+          ok: false,
+          erro: 'Sua conta Google precisa estar com o e-mail verificado para votar.',
+        };
+      }
+      if (lower.includes('missing or insufficient permissions') || lower.includes('permission-denied')) {
+        return {
+          ok: false,
+          erro: 'Permissão negada ao salvar o voto. Saia e entre novamente com sua conta Google (permission-denied).',
+        };
+      }
+      if (lower.includes('unauthenticated')) {
+        return {
+          ok: false,
+          erro: 'Sua sessão expirou. Saia e entre novamente com sua conta Google.',
+        };
+      }
+      if (lower.includes('aborted') || lower.includes('contention')) {
+        return {
+          ok: false,
+          erro: 'Outra pessoa votou ao mesmo tempo. Clique em confirmar novamente.',
+        };
+      }
+      if (lower.includes('offline') || lower.includes('unavailable') || lower.includes('network')) {
+        return {
+          ok: false,
+          erro: 'Sem conexão com o servidor. Verifique sua internet e tente novamente.',
+        };
+      }
+
+      const shortDetail = parsedError.replace(/[^\w\s.,:;()-]/g, '').trim().slice(0, 80);
       return {
         ok: false,
-        erro: 'Não foi possível salvar seu voto agora. Verifique se já votou ou tente novamente.',
+        erro: shortDetail
+          ? `Não foi possível salvar seu voto agora (${shortDetail}).`
+          : 'Não foi possível salvar seu voto agora. Verifique se já votou ou tente novamente.',
       };
     } finally {
       setSubmitting(false);
@@ -466,6 +536,13 @@ export default function App() {
 
   const clubName = data.clube.nome;
   const clubLogo = data.clube.logoUrl;
+  const totalVotes = data.enquete.totalVotos;
+  const totalParticipants = data.enquete.totalParticipantes;
+  const remainingVotes = Math.max(0, totalParticipants - totalVotes);
+  const progressPct =
+    totalParticipants > 0
+      ? Math.min(100, Math.round((totalVotes / totalParticipants) * 100))
+      : 0;
 
   return (
     <div className="club-backdrop flex min-h-screen flex-col text-[#F4EEFF]">
@@ -661,8 +738,8 @@ export default function App() {
                 <span className="mt-1 inline-flex items-center gap-1 font-mono text-xs tabular-nums text-[#A599BE] group-hover:text-[#FACC15]">
                   {data.enquete.resultadosLiberados
                     ? 'Ver resultado'
-                    : user
-                    ? `${data.enquete.totalVotos}/${data.enquete.totalParticipantes} votos`
+                    : voteCountLoaded
+                    ? `${totalVotes}/${totalParticipants} votos`
                     : `${data.enquete.jogos.length} jogos`}
                   <ArrowRight
                     className="h-3 w-3 transition-transform group-hover:translate-x-0.5"
@@ -690,6 +767,64 @@ export default function App() {
                   />
                 </span>
               </a>
+            </section>
+
+            <section
+              aria-label="Progresso da votação"
+              className="mt-4 w-full rounded-2xl border border-[#2C1E48] bg-[#120C1E] p-4 sm:mt-5 sm:p-5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-medium text-[#E6DCFA]">
+                  <Users className="h-4 w-4 text-[#C084FC]" aria-hidden="true" />
+                  <span>Progresso da votação</span>
+                </div>
+                <span className="font-mono text-xs tabular-nums text-[#A599BE]">
+                  {voteCountLoaded ? `${totalVotes}/${totalParticipants}` : `—/${totalParticipants}`}
+                </span>
+              </div>
+
+              <div
+                role="progressbar"
+                aria-valuenow={voteCountLoaded ? totalVotes : 0}
+                aria-valuemin={0}
+                aria-valuemax={totalParticipants}
+                aria-label="Votos registrados"
+                className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-[#1C1230]"
+              >
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${
+                    remainingVotes === 0 && voteCountLoaded
+                      ? 'bg-gradient-to-r from-[#A855F7] to-[#FACC15]'
+                      : 'bg-[#A855F7]'
+                  }`}
+                  style={{ width: `${voteCountLoaded ? progressPct : 0}%` }}
+                />
+              </div>
+
+              <div className="mt-3.5 grid grid-cols-2 gap-2.5 sm:gap-3">
+                <div className="rounded-xl border border-[#24193B] bg-[#0D0817] px-3 py-2.5 text-center">
+                  <p className="font-mono text-xl font-bold tabular-nums text-[#F4EEFF]">
+                    {voteCountLoaded ? totalVotes : '—'}
+                  </p>
+                  <p className="mt-0.5 text-xs text-[#A599BE]">Já votaram</p>
+                </div>
+                <div className="rounded-xl border border-[#24193B] bg-[#0D0817] px-3 py-2.5 text-center">
+                  <p
+                    className={`font-mono text-xl font-bold tabular-nums ${
+                      voteCountLoaded && remainingVotes === 0 ? 'text-[#C084FC]' : 'text-[#FACC15]'
+                    }`}
+                  >
+                    {voteCountLoaded ? remainingVotes : '—'}
+                  </p>
+                  <p className="mt-0.5 text-xs text-[#A599BE]">Faltam</p>
+                </div>
+              </div>
+
+              {voteCountLoaded && remainingVotes === 0 && (
+                <p className="mt-3 text-center text-xs font-medium text-[#FACC15]">
+                  Todos votaram! Resultado liberado.
+                </p>
+              )}
             </section>
           </div>
         ) : route === '/votacao' ? (

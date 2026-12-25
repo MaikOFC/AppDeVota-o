@@ -206,6 +206,23 @@ export function getBasePayload(): ClubPayload {
   };
 }
 
+export async function loadRoundVoteCount(): Promise<number> {
+  const config = getRoundConfig();
+  const roundPath = `rounds/${config.id}`;
+  try {
+    const roundSnap = await getDoc(doc(db, 'rounds', config.id));
+    if (roundSnap.exists()) {
+      const rawCount = roundSnap.data().voteCount;
+      if (typeof rawCount === 'number' && Number.isFinite(rawCount)) {
+        return Math.max(0, Math.min(config.totalParticipantes, Math.floor(rawCount)));
+      }
+    }
+    return 0;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, roundPath);
+  }
+}
+
 export async function loadClubPayloadFromFirestore(user: User): Promise<ClubPayload> {
   const base = getBasePayload();
   const config = getRoundConfig();
@@ -347,6 +364,7 @@ export async function submitVoteToFirestore(
 
   const roundRef = doc(db, 'rounds', config.id);
   const voteRef = doc(db, 'rounds', config.id, 'votes', user.uid);
+  let committedCount = 1;
 
   try {
     await runTransaction(db, async (tx) => {
@@ -356,12 +374,15 @@ export async function submitVoteToFirestore(
         throw new VoteValidationError('Você já registrou seu voto nesta rodada.');
       }
 
-      const currentCount = roundSnap.exists() ? Number(roundSnap.data().voteCount ?? 0) : 0;
+      const rawCount = roundSnap.exists() ? Number(roundSnap.data().voteCount ?? 0) : 0;
+      const currentCount = Number.isFinite(rawCount) ? Math.max(0, Math.floor(rawCount)) : 0;
       if (currentCount >= config.totalParticipantes) {
         throw new VoteValidationError(
           `Todos os ${config.totalParticipantes} votos desta rodada já foram registrados.`
         );
       }
+
+      committedCount = roundSnap.exists() ? currentCount + 1 : 1;
 
       tx.set(voteRef, {
         roundId: config.id,
@@ -391,5 +412,23 @@ export async function submitVoteToFirestore(
     handleFirestoreError(error, OperationType.WRITE, `rounds/${config.id}/votes/${user.uid}`);
   }
 
-  return loadClubPayloadFromFirestore(user);
+  try {
+    return await loadClubPayloadFromFirestore(user);
+  } catch {
+    const base = getBasePayload();
+    return {
+      ...base,
+      enquete: {
+        ...base.enquete,
+        totalVotos: committedCount,
+        resultadosLiberados: committedCount >= config.totalParticipantes,
+      },
+      meuVoto: {
+        pessoa: trimmedName,
+        jogosIds: uniqueIds,
+        jogosTitulos: uniqueIds.map((id) => gameTitleMap.get(id) ?? id),
+        criadoEm: '',
+      },
+    };
+  }
 }

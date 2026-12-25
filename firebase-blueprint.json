@@ -65,7 +65,7 @@
   "firestore": {
     "/rounds/{roundId}": {
       "schema": { "$ref": "#/entities/Round" },
-      "description": "Documento agregador com o contador público (para usuários autenticados) de votos da rodada."
+      "description": "Documento agregador com apenas o contador de votos (sem dados pessoais), liberado para leitura por ID para exibir o progresso na tela inicial."
     },
     "/rounds/{roundId}/votes/{userId}": {
       "schema": { "$ref": "#/entities/Vote" },

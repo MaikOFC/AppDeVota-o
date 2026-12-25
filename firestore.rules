@@ -86,7 +86,7 @@ service cloud.firestore {
     }
 
     match /rounds/{roundId} {
-      allow get: if isVerifiedUser() && isValidRoundId(roundId);
+      allow get: if isValidRoundId(roundId);
       allow list: if false;
 
       allow create: if isVerifiedUser()

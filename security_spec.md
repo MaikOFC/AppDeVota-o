@@ -14,11 +14,11 @@
    - `createdAt` e `updatedAt` exigem `request.time`.
    - Chaves estritas (`hasAll` + `hasOnly`) impedindo campos fantasmas.
 5. **Isolamento de PII**: Emails não são gravados no Firestore; apenas o nome escolhido para exibição (`pessoa`) e os IDs dos jogos (`jogosIds`).
-6. **Autenticação verificada**: Escritas e leituras exigem conta Google autenticada com `request.auth.token.email_verified == true`.
+6. **Autenticação verificada**: Escritas e leituras de votos individuais exigem conta Google autenticada com `request.auth.token.email_verified == true`. Apenas o `get` individual do contador agregado `/rounds/{roundId}` (sem dados pessoais) é liberado para exibir o progresso na tela inicial; `list` em `/rounds` permanece bloqueado.
 
 ## 2. Dirty Dozen Payloads (todos devem retornar PERMISSION_DENIED)
 
-1. Usuário não autenticado tentando ler `/rounds/rodada-01`.
+1. Usuário não autenticado tentando listar `/rounds` ou ler `/rounds/rodada-01/votes/userA`.
 2. Usuário não autenticado tentando criar `/rounds/rodada-01/votes/userA`.
 3. Usuário autenticado com `email_verified: false` tentando votar.
 4. Usuário `userA` tentando votar no caminho `/rounds/rodada-01/votes/userB` (spoofing de UID).
