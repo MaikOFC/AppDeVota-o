@@ -52,6 +52,8 @@ interface VoterDoc {
   pessoa: string;
 }
 
+const CLUB_OWNER_EMAIL = 'miqueias2300nik@gmail.com';
+
 function sanitizeHttpUrl(rawUrl?: string): string | undefined {
   if (!rawUrl || typeof rawUrl !== 'string') {
     return undefined;
@@ -385,9 +387,49 @@ export async function loadClubPayloadFromFirestore(user: User): Promise<ClubPayl
         pessoa: meuVoto.pessoa,
         createdAt: serverTimestamp(),
       });
+      voterUids.add(user.uid);
       votantesNomes = sortNames([...votantesNomes, meuVoto.pessoa]);
     } catch {
       // ignore backfill error so voting/results remain unaffected
+    }
+  }
+
+  // If the club owner opens the site while earlier votes are missing from `voters`,
+  // mirror ONLY their display names into the public `voters` subcollection (never jogosIds).
+  if (
+    user.email?.toLowerCase() === CLUB_OWNER_EMAIL &&
+    voterUids.size < voteCount
+  ) {
+    try {
+      const votesQuery = query(
+        collection(db, 'rounds', config.id, 'votes'),
+        where('roundId', '==', config.id),
+        limit(20)
+      );
+      const votesSnap = await getDocs(votesQuery);
+      const syncedNames: string[] = [];
+      for (const voteDoc of votesSnap.docs) {
+        if (voterUids.has(voteDoc.id)) {
+          continue;
+        }
+        const voteData = voteDoc.data() as Partial<VoteDoc>;
+        const name = typeof voteData.pessoa === 'string' ? voteData.pessoa.trim() : '';
+        if (name.length >= 2 && name.length <= 40) {
+          await setDoc(doc(db, 'rounds', config.id, 'voters', voteDoc.id), {
+            roundId: config.id,
+            ownerUid: voteDoc.id,
+            pessoa: name,
+            createdAt: serverTimestamp(),
+          });
+          voterUids.add(voteDoc.id);
+          syncedNames.push(name);
+        }
+      }
+      if (syncedNames.length > 0) {
+        votantesNomes = sortNames([...votantesNomes, ...syncedNames]);
+      }
+    } catch {
+      // ignore if unauthorized or network error
     }
   }
 

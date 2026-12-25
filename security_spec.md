@@ -15,7 +15,7 @@
    - Chaves estritas (`hasAll` + `hasOnly`) impedindo campos fantasmas.
 5. **Isolamento de PII**: Emails não são gravados no Firestore; apenas o nome escolhido para exibição (`pessoa`) e os IDs dos jogos (`jogosIds`).
 6. **Autenticação verificada**: Escritas e leituras de votos individuais exigem conta autenticada com `request.auth.token.email_verified == true` ou login via provedor Google (`request.auth.token.firebase.sign_in_provider == 'google.com'`). Apenas o `get` individual do contador agregado `/rounds/{roundId}` (sem dados pessoais) é liberado para exibir o progresso na tela inicial; `list` em `/rounds` permanece bloqueado.
-7. **Lista pública de nomes separada do voto secreto**: A subcoleção `/rounds/{roundId}/voters/{userId}` armazena apenas `roundId`, `ownerUid`, `pessoa` e `createdAt` (nunca `jogosIds`), permitindo exibir quem já votou na tela inicial sem expor os jogos antes de 11 votos. A criação exige um voto correspondente do mesmo `uid` com exatamente o mesmo nome (`pessoa`), na mesma transação ou como sincronização única de um voto anterior.
+7. **Lista pública de nomes separada do voto secreto**: A subcoleção `/rounds/{roundId}/voters/{userId}` armazena apenas `roundId`, `ownerUid`, `pessoa` e `createdAt` (nunca `jogosIds`), permitindo exibir quem já votou na tela inicial sem expor os jogos antes de 11 votos. A criação exige um voto correspondente do mesmo `uid` com exatamente o mesmo nome (`pessoa`), na mesma transação ou como sincronização única de um voto anterior (inclusive pelo dono do clube autenticado via Google para sincronizar votos anteriores sem exibir os jogos na interface).
 
 ## 2. Dirty Dozen Payloads (todos devem retornar PERMISSION_DENIED)
 
