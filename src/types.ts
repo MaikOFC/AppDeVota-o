@@ -77,6 +77,7 @@ export interface ClubPayload {
     totalVotos: number;
     totalParticipantes: number;
     resultadosLiberados: boolean;
+    votantesNomes: string[];
     jogos: GameTally[];
   };
   mural: NoticePost[];

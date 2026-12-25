@@ -91,6 +91,20 @@ service cloud.firestore {
         && data.createdAt == request.time;
     }
 
+    function isValidVoterData(data, roundId, userId) {
+      return data.keys().hasAll(['roundId', 'ownerUid', 'pessoa', 'createdAt'])
+        && data.keys().hasOnly(['roundId', 'ownerUid', 'pessoa', 'createdAt'])
+        && data.roundId == roundId
+        && isValidRoundId(data.roundId)
+        && data.ownerUid == userId
+        && data.ownerUid == request.auth.uid
+        && isValidId(data.ownerUid)
+        && data.pessoa is string
+        && data.pessoa.size() >= 2
+        && data.pessoa.size() <= 40
+        && data.createdAt == request.time;
+    }
+
     match /rounds/{roundId} {
       allow get: if isValidRoundId(roundId);
       allow list: if false;
@@ -143,6 +157,34 @@ service cloud.firestore {
               && get(/databases/$(database)/documents/rounds/$(roundId)).data.voteCount < revealThreshold()
               && getAfter(/databases/$(database)/documents/rounds/$(roundId)).data.voteCount
                 == get(/databases/$(database)/documents/rounds/$(roundId)).data.voteCount + 1
+            )
+          );
+
+        allow update, delete: if false;
+      }
+
+      match /voters/{userId} {
+        allow get: if isValidRoundId(roundId) && isValidId(userId);
+
+        allow list: if isValidRoundId(roundId)
+          && resource.data.roundId == roundId;
+
+        allow create: if isVerifiedUser()
+          && isValidRoundId(roundId)
+          && isValidId(userId)
+          && request.auth.uid == userId
+          && isValidVoterData(incoming(), roundId, userId)
+          && (
+            (
+              !exists(/databases/$(database)/documents/rounds/$(roundId)/votes/$(userId))
+              && existsAfter(/databases/$(database)/documents/rounds/$(roundId)/votes/$(userId))
+              && incoming().pessoa
+                == getAfter(/databases/$(database)/documents/rounds/$(roundId)/votes/$(userId)).data.pessoa
+            )
+            || (
+              exists(/databases/$(database)/documents/rounds/$(roundId)/votes/$(userId))
+              && incoming().pessoa
+                == get(/databases/$(database)/documents/rounds/$(roundId)/votes/$(userId)).data.pessoa
             )
           );
 

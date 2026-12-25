@@ -8,6 +8,7 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  setDoc,
   where,
 } from 'firebase/firestore';
 import rawContent from '../../data/conteudo.json';
@@ -43,6 +44,12 @@ interface VoteDoc {
   ownerUid: string;
   pessoa: string;
   jogosIds: string[];
+}
+
+interface VoterDoc {
+  roundId: string;
+  ownerUid: string;
+  pessoa: string;
 }
 
 function sanitizeHttpUrl(rawUrl?: string): string | undefined {
@@ -193,6 +200,7 @@ export function getBasePayload(): ClubPayload {
       totalVotos: 0,
       totalParticipantes: config.totalParticipantes,
       resultadosLiberados: false,
+      votantesNomes: [],
       jogos: staticGames.map((game) => ({
         ...game,
         votos: 0,
@@ -204,6 +212,35 @@ export function getBasePayload(): ClubPayload {
     mural: staticMural,
     meuVoto: null,
   };
+}
+
+function sortNames(names: string[]): string[] {
+  return [...names].sort((a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }));
+}
+
+async function loadRoundVoters(roundId: string): Promise<{ names: string[]; uids: Set<string> }> {
+  const votersPath = `rounds/${roundId}/voters`;
+  try {
+    const votersQuery = query(
+      collection(db, 'rounds', roundId, 'voters'),
+      where('roundId', '==', roundId),
+      limit(20)
+    );
+    const snapshot = await getDocs(votersQuery);
+    const names: string[] = [];
+    const uids = new Set<string>();
+    snapshot.forEach((docSnap) => {
+      const voterData = docSnap.data() as Partial<VoterDoc>;
+      const name = typeof voterData.pessoa === 'string' ? voterData.pessoa.trim() : '';
+      if (name) {
+        names.push(name);
+      }
+      uids.add(docSnap.id);
+    });
+    return { names: sortNames(names), uids };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, votersPath);
+  }
 }
 
 export async function loadRoundVoteCount(): Promise<number> {
@@ -221,6 +258,21 @@ export async function loadRoundVoteCount(): Promise<number> {
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, roundPath);
   }
+}
+
+export async function loadPublicRoundSummary(): Promise<{
+  voteCount: number;
+  voterNames: string[];
+}> {
+  const config = getRoundConfig();
+  const [voteCount, votersResult] = await Promise.all([
+    loadRoundVoteCount(),
+    loadRoundVoters(config.id).catch(() => ({ names: [] as string[], uids: new Set<string>() })),
+  ]);
+  return {
+    voteCount,
+    voterNames: votersResult.names,
+  };
 }
 
 export async function loadClubPayloadFromFirestore(user: User): Promise<ClubPayload> {
@@ -314,12 +366,38 @@ export async function loadClubPayloadFromFirestore(user: User): Promise<ClubPayl
     }
   }
 
+  let votantesNomes: string[] = [];
+  let voterUids = new Set<string>();
+  try {
+    const votersResult = await loadRoundVoters(config.id);
+    votantesNomes = votersResult.names;
+    voterUids = votersResult.uids;
+  } catch {
+    votantesNomes = [];
+  }
+
+  // One-time sync for members who voted before the public voter-name list existed.
+  if (meuVoto && !voterUids.has(user.uid)) {
+    try {
+      await setDoc(doc(db, 'rounds', config.id, 'voters', user.uid), {
+        roundId: config.id,
+        ownerUid: user.uid,
+        pessoa: meuVoto.pessoa,
+        createdAt: serverTimestamp(),
+      });
+      votantesNomes = sortNames([...votantesNomes, meuVoto.pessoa]);
+    } catch {
+      // ignore backfill error so voting/results remain unaffected
+    }
+  }
+
   return {
     ...base,
     enquete: {
       ...base.enquete,
       totalVotos: voteCount,
       resultadosLiberados,
+      votantesNomes,
       jogos,
     },
     meuVoto,
@@ -364,6 +442,7 @@ export async function submitVoteToFirestore(
 
   const roundRef = doc(db, 'rounds', config.id);
   const voteRef = doc(db, 'rounds', config.id, 'votes', user.uid);
+  const voterRef = doc(db, 'rounds', config.id, 'voters', user.uid);
   let committedCount = 1;
 
   try {
@@ -389,6 +468,13 @@ export async function submitVoteToFirestore(
         ownerUid: user.uid,
         pessoa: trimmedName,
         jogosIds: uniqueIds,
+        createdAt: serverTimestamp(),
+      });
+
+      tx.set(voterRef, {
+        roundId: config.id,
+        ownerUid: user.uid,
+        pessoa: trimmedName,
         createdAt: serverTimestamp(),
       });
 
@@ -422,6 +508,7 @@ export async function submitVoteToFirestore(
         ...base.enquete,
         totalVotos: committedCount,
         resultadosLiberados: committedCount >= config.totalParticipantes,
+        votantesNomes: [trimmedName],
       },
       meuVoto: {
         pessoa: trimmedName,

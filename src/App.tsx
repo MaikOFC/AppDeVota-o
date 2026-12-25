@@ -8,7 +8,7 @@ import { auth, googleProvider } from './firebase';
 import {
   getBasePayload,
   loadClubPayloadFromFirestore,
-  loadRoundVoteCount,
+  loadPublicRoundSummary,
   submitVoteToFirestore,
   VoteValidationError,
 } from './services/clubService';
@@ -355,13 +355,14 @@ export default function App() {
       setLoadError('');
       setActiveTab('votar');
       try {
-        const publicCount = await loadRoundVoteCount();
+        const summary = await loadPublicRoundSummary();
         setData((prev) => ({
           ...prev,
           enquete: {
             ...prev.enquete,
-            totalVotos: publicCount,
-            resultadosLiberados: publicCount >= prev.enquete.totalParticipantes,
+            totalVotos: summary.voteCount,
+            votantesNomes: summary.voterNames,
+            resultadosLiberados: summary.voteCount >= prev.enquete.totalParticipantes,
           },
         }));
         setVoteCountLoaded(true);
@@ -832,6 +833,52 @@ export default function App() {
                   Todos votaram! Resultado liberado.
                 </p>
               )}
+
+              <div className="mt-4 border-t border-[#24193B] pt-3.5">
+                <p className="text-xs font-medium text-[#C8BBE4]">Quem já votou</p>
+
+                {!voteCountLoaded ? (
+                  <p className="mt-2 text-xs text-[#8F7EB3]">Carregando lista...</p>
+                ) : data.enquete.votantesNomes.length > 0 ? (
+                  <ul
+                    aria-label="Pessoas que já votaram"
+                    className="mt-2.5 flex flex-wrap gap-2"
+                  >
+                    {data.enquete.votantesNomes.map((nome, idx) => (
+                      <li
+                        key={`${nome}-${idx}`}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#2C1E48] bg-[#0D0817] px-2.5 py-1.5 text-xs font-medium text-[#F4EEFF]"
+                      >
+                        <Check
+                          className="h-3.5 w-3.5 shrink-0 text-[#2DD4BF]"
+                          aria-hidden="true"
+                        />
+                        <span>{nome}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : totalVotes === 0 ? (
+                  <p className="mt-2 text-xs text-[#8F7EB3]">Ninguém votou ainda.</p>
+                ) : null}
+
+                {voteCountLoaded && totalVotes > data.enquete.votantesNomes.length && (
+                  <p className="mt-2 text-[11px] leading-relaxed text-[#8F7EB3]">
+                    {data.enquete.votantesNomes.length === 0
+                      ? 'Os nomes de quem já votou aparecem aqui assim que entrarem novamente no site.'
+                      : `+ ${totalVotes - data.enquete.votantesNomes.length} ${
+                          totalVotes - data.enquete.votantesNomes.length === 1
+                            ? 'voto anterior aparece'
+                            : 'votos anteriores aparecem'
+                        } aqui ao entrar no site.`}
+                  </p>
+                )}
+
+                {voteCountLoaded && remainingVotes > 0 && (
+                  <p className="mt-2.5 text-[11px] text-[#7E6FA0]">
+                    Os jogos escolhidos só aparecem quando sair o resultado.
+                  </p>
+                )}
+              </div>
             </section>
           </div>
         ) : route === '/votacao' ? (
